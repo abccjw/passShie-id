@@ -1,0 +1,357 @@
+<script setup>
+import { ref, computed } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
+import { vault } from '@/services/appVault.js'
+import { evaluatePassword, validateMasterPassword } from '@/core/strengthChecker.js'
+
+onLoad(() => {
+  // #ifdef APP-PLUS
+  try {
+    plus.navigator.setStatusBarBackground('#FFFFFF')
+    plus.navigator.setStatusBarStyle('dark')
+  } catch (e) {
+    console.warn('[setup] 设置状态栏失败:', e.message)
+  }
+  // #endif
+})
+
+const pwd = ref('')
+const confirm = ref('')
+const showPwd = ref(false)
+const showConfirm = ref(false)
+const deviceName = ref('本机')
+const submitting = ref(false)
+
+const strength = computed(() => evaluatePassword(pwd.value))
+const match = computed(() => !!pwd.value && pwd.value === confirm.value)
+const canSubmit = computed(() => !!pwd.value && match.value && !submitting.value)
+
+const checks = computed(() => {
+  const s = strength.value
+  const has = hasPwd.value
+  return [
+    { label: '长度至少 12 位', ok: has && pwd.value.length >= 12 },
+    { label: '包含大小写字母、数字和符号', ok: has && s.classes >= 4 },
+    { label: '未命中常见弱密码库', ok: has && !s.hitWeakLib },
+  ]
+})
+
+const filledBars = computed(() => {
+  if (!pwd.value) return 0
+  return Math.min(4, Math.max(1, Math.ceil(strength.value.score / 25)))
+})
+
+const levelText = { weak: '弱', medium: '中', strong: '强' }
+const levelColor = { weak: '#D54941', medium: '#F5A623', strong: '#0052D9' }
+
+const hasPwd = computed(() => !!pwd.value)
+const displayLevelColor = computed(() => hasPwd.value ? levelColor[strength.value.level] : '#BBBBBB')
+const displayLevelText = computed(() => hasPwd.value ? `强度：${levelText[strength.value.level]}` : '强度：未输入')
+
+function doSetup() {
+  submitting.value = true
+  console.log('[setup] doSetup => 开始设置主密码, pwLen=', pwd.value.length)
+  vault
+    .setup(pwd.value, deviceName.value || '本机')
+    .then(() => {
+      console.log('[setup] doSetup => 设置成功')
+      uni.showToast({ title: '主密码已设置', icon: 'success' })
+      setTimeout(() => uni.reLaunch({ url: '/pages/vault/vault' }), 600)
+    })
+    .catch((e) => {
+      uni.showToast({ title: e.message || '设置失败', icon: 'none' })
+    })
+    .finally(() => {
+      submitting.value = false
+    })
+}
+
+async function onSubmit() {
+  if (!match.value) {
+    uni.showToast({ title: '两次输入不一致', icon: 'none' })
+    return
+  }
+  const check = validateMasterPassword(pwd.value)
+  if (!check.ok) {
+    const confirmed = await new Promise((resolve) => {
+      uni.showModal({
+        title: '主密码强度不足',
+        content:
+          check.reason +
+          '。弱密码会降低保险库安全性，建议增强后继续。是否仍要使用当前密码？',
+        confirmText: '仍要使用',
+        cancelText: '返回修改',
+        success: (res) => resolve(res.confirm),
+      })
+    })
+    if (!confirmed) return
+  }
+  doSetup()
+}
+</script>
+
+<template>
+  <view class="page setup">
+    <view class="body">
+      <!-- 锁标 -->
+      <view class="logo-wrap">
+        <view class="logo-circle">
+          <t-icon name="lock-on" size="48rpx" color="#0052D9" />
+        </view>
+      </view>
+
+      <!-- 标题 -->
+      <view class="title">设置主密码</view>
+      <view class="subtitle">用于解锁保险库，遗忘后仅能通过备份恢复</view>
+
+      <!-- 密码输入卡片 -->
+      <view class="input-card">
+        <view class="input-row">
+          <input
+            class="pwd-input"
+            :password="!showPwd"
+            v-model="pwd"
+            placeholder="请输入主密码"
+            placeholder-class="pwd-placeholder"
+          />
+          <view class="eye-btn" @click.stop="showPwd = !showPwd">
+            <t-icon :name="showPwd ? 'browse' : 'browse-off'" size="40rpx" color="#18191C" />
+          </view>
+        </view>
+        <view class="divider"></view>
+        <view class="input-row">
+          <input
+            class="pwd-input"
+            :password="!showConfirm"
+            v-model="confirm"
+            placeholder="请再次输入主密码"
+            placeholder-class="pwd-placeholder"
+          />
+          <view class="eye-btn" @click.stop="showConfirm = !showConfirm">
+            <t-icon :name="showConfirm ? 'browse' : 'browse-off'" size="40rpx" color="#18191C" />
+          </view>
+        </view>
+      </view>
+
+      <!-- 密码强度 -->
+      <view class="strength">
+        <view class="strength-head">
+          <text class="strength-label">密码强度</text>
+          <text class="strength-level" :style="{ color: displayLevelColor }">
+            {{ displayLevelText }}
+          </text>
+        </view>
+        <view class="strength-bars">
+          <view
+            v-for="i in 4"
+            :key="i"
+            class="bar-seg"
+            :class="{ filled: i <= filledBars }"
+            :style="i <= filledBars ? { background: displayLevelColor } : {}"
+          ></view>
+        </view>
+      </view>
+
+      <!-- 要求清单 -->
+      <view class="check-card">
+        <view v-for="(item, idx) in checks" :key="idx" class="check-row">
+          <text class="check-icon" :class="{ ok: item.ok }">✓</text>
+          <text class="check-text" :class="{ ok: item.ok }">{{ item.label }}</text>
+        </view>
+      </view>
+
+      <!-- 创建按钮 -->
+      <button class="submit-btn" :disabled="!canSubmit" @click="onSubmit">创建保险库</button>
+
+      <!-- 底部提示 -->
+      <view class="hint">主密码遗忘后不可找回，请妥善保存加密导出或恢复短语</view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+.page {
+  min-height: 100vh;
+  background: #F3F3F3;
+  padding: 120rpx 32rpx 60rpx;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+.body {
+  width: 100%;
+  max-width: 686rpx;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+}
+
+.logo-wrap {
+  margin-bottom: 40rpx;
+}
+.logo-circle {
+  width: 128rpx;
+  height: 128rpx;
+  border-radius: 50%;
+  background: #ECF2FE;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.title {
+  font-size: 44rpx;
+  font-weight: 700;
+  color: #18191C;
+  line-height: 1.4;
+}
+.subtitle {
+  margin-top: 16rpx;
+  font-size: 28rpx;
+  color: #5E5E5E;
+  line-height: 1.5;
+}
+
+.input-card {
+  width: 100%;
+  margin-top: 80rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+  padding: 20rpx 28rpx;
+  box-sizing: border-box;
+}
+.input-row {
+  height: 90rpx;
+  display: flex;
+  align-items: center;
+  position: relative;
+}
+.pwd-input {
+  flex: 1;
+  height: 90rpx;
+  line-height: 90rpx;
+  font-size: 32rpx;
+  color: #18191C;
+  border: none;
+  outline: none;
+  background: transparent;
+}
+.pwd-placeholder {
+  color: #BBBBBB;
+  font-size: 32rpx;
+}
+.eye-btn {
+  width: 56rpx;
+  height: 56rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 12rpx;
+  flex: none;
+}
+.divider {
+  height: 2rpx;
+  background: #F0F0F0;
+}
+
+.strength {
+  width: 100%;
+  margin-top: 40rpx;
+}
+.strength-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.strength-label {
+  font-size: 28rpx;
+  color: #18191C;
+}
+.strength-level {
+  font-size: 28rpx;
+  font-weight: 600;
+}
+.strength-bars {
+  margin-top: 20rpx;
+  display: flex;
+  gap: 16rpx;
+}
+.bar-seg {
+  flex: 1;
+  height: 12rpx;
+  border-radius: 999rpx;
+  background: #E7E7E7;
+  transition: background 0.2s;
+}
+
+.check-card {
+  width: 100%;
+  margin-top: 32rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+  padding: 24rpx 28rpx;
+  box-sizing: border-box;
+}
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 16rpx 0;
+}
+.check-row + .check-row {
+  border-top: 1rpx solid #F5F5F5;
+}
+.check-icon {
+  width: 36rpx;
+  height: 36rpx;
+  line-height: 36rpx;
+  border-radius: 50%;
+  font-size: 22rpx;
+  text-align: center;
+  color: #BBBBBB;
+  background: #F3F3F3;
+}
+.check-icon.ok {
+  color: #FFFFFF;
+  background: #2BA471;
+}
+.check-text {
+  font-size: 28rpx;
+  color: #5E5E5E;
+}
+.check-text.ok {
+  color: #18191C;
+}
+
+.submit-btn {
+  width: 100%;
+  margin-top: auto;
+  height: 96rpx;
+  line-height: 96rpx;
+  background: #0052D9;
+  color: #FFFFFF;
+  font-size: 32rpx;
+  font-weight: 600;
+  border-radius: 16rpx;
+  border: none;
+  outline: none;
+}
+.submit-btn::after {
+  border: none;
+}
+.submit-btn[disabled] {
+  opacity: 0.6;
+}
+
+.hint {
+  margin-top: 32rpx;
+  font-size: 24rpx;
+  color: #999999;
+  text-align: center;
+  line-height: 1.5;
+}
+</style>

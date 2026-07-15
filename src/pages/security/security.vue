@@ -1,0 +1,65 @@
+<script setup>
+import { ref, onMounted } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
+import { vault } from '@/services/appVault.js'
+import { requireUnlocked } from '@/utils/guard.js'
+
+const s = ref({ autoLockSeconds: 300, clipboardClearSeconds: 30, wipeEnabled: false })
+const wipeConfirm = ref(false)
+
+onMounted(load)
+onShow(load)
+async function load() {
+  if (!requireUnlocked()) return
+  s.value = await vault.getSettings()
+}
+function update(patch) {
+  vault.updateSettings(patch)
+  // 同步本地响应式状态，避免受控开关在重渲染时回弹到旧值
+  s.value = { ...s.value, ...patch }
+}
+function askWipe() {
+  wipeConfirm.value = true
+}
+function confirmWipe() {
+  vault.updateSettings({ wipeEnabled: true })
+  s.value = { ...s.value, wipeEnabled: true }
+  wipeConfirm.value = false
+  uni.showToast({ title: '已开启擦除策略（不可逆）', icon: 'none' })
+}
+</script>
+
+<template>
+  <view class="page-bg security">
+    <view class="card">
+      <t-cell title="自动锁定" description="切后台后自动锁定" :bordered="false">
+        <template #note><t-switch :value="s.autoLockSeconds > 0" @change="(c)=>update({autoLockSeconds: c.value ? 300 : 0})" /></template>
+      </t-cell>
+      <t-cell title="剪贴板定时清除" :bordered="false">
+        <template #note>{{ s.clipboardClearSeconds }}s</template>
+      </t-cell>
+      <t-cell title="失败擦除策略" description="默认关闭" :bordered="false">
+        <template #note><t-switch :value="s.wipeEnabled" @change="(c)=>c.value ? askWipe() : update({wipeEnabled:false})" /></template>
+      </t-cell>
+    </view>
+
+    <view class="card">
+      <view class="audit-title">本地审计日志</view>
+      <view class="audit-row">· 解锁尝试（成功 / 失败）</view>
+      <view class="audit-row">· 加密导出</view>
+      <view class="audit-row">· 修改主密码</view>
+      <view class="audit-row">· 关闭云端同步</view>
+      <view class="audit-note">日志仅本地可见，不含明文（PRD §5.21）。</view>
+    </view>
+
+    <t-dialog :visible="wipeConfirm" title="开启擦除策略？" content="连续失败达到阈值后将擦除本地保险库，此操作不可逆。确定开启？" @confirm="confirmWipe" @close="wipeConfirm=false" />
+  </view>
+</template>
+
+<style scoped lang="scss">
+.security { padding: 24rpx; }
+.card { margin-bottom: 24rpx; padding: 8rpx 28rpx; }
+.audit-title { font-weight: 700; padding: 16rpx 0; }
+.audit-row { color: var(--text-2); font-size: 26rpx; padding: 10rpx 0; }
+.audit-note { color: var(--text-3); font-size: 22rpx; padding: 12rpx 0; }
+</style>

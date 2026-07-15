@@ -1,0 +1,48 @@
+{
+  "easycom": {
+    "autoscan": true,
+    "custom": {
+      "^t-(.*)": "@tdesign/uniapp/$1/$1.vue"
+    }
+  },
+  "pages": [
+    { "path": "pages/vault/vault", "style": { "navigationBarTitleText": "保险库", "navigationStyle": "custom" } },
+    { "path": "pages/authenticator/authenticator", "style": { "navigationBarTitleText": "身份验证器" } },
+    { "path": "pages/discover/discover", "style": { "navigationBarTitleText": "发现" } },
+    { "path": "pages/profile/profile", "style": { "navigationBarTitleText": "我的" } },
+    { "path": "pages/categories/categories", "style": { "navigationBarTitleText": "分类", "navigationStyle": "custom" } },
+    { "path": "pages/favorites/favorites", "style": { "navigationBarTitleText": "收藏", "navigationStyle": "custom" } },
+    { "path": "pages/entry/detail", "style": { "navigationBarTitleText": "条目详情" } },
+    { "path": "pages/entry/edit", "style": { "navigationBarTitleText": "编辑条目" } },
+    { "path": "pages/generator/generator", "style": { "navigationBarTitleText": "密码生成器" } },
+    { "path": "pages/search/search", "style": { "navigationBarTitleText": "搜索" } },
+    { "path": "pages/tags/tags", "style": { "navigationBarTitleText": "标签管理" } },
+    { "path": "pages/trash/trash", "style": { "navigationBarTitleText": "回收站" } },
+    { "path": "pages/health/health", "style": { "navigationBarTitleText": "密码健康" } },
+    { "path": "pages/backup/backup", "style": { "navigationBarTitleText": "备份与恢复" } },
+    { "path": "pages/settings/settings", "style": { "navigationBarTitleText": "设置" } },
+    { "path": "pages/security/security", "style": { "navigationBarTitleText": "安全设置" } },
+    { "path": "pages/conflict/conflict", "style": { "navigationBarTitleText": "同步冲突" } },
+    { "path": "pages/setup/setup", "style": { "navigationBarTitleText": "设置主密码", "navigationStyle": "custom" } },
+    { "path": "pages/lock/lock", "style": { "navigationBarTitleText": "解锁保险库", "navigationStyle": "custom" } }
+  ],
+  "tabBar": {
+    "color": "#71717a",
+    "selectedColor": "#0052D9",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "black",
+    "list": [
+      { "pagePath": "pages/vault/vault", "text": "保险库", "iconPath": "static/tabbar/vault.png", "selectedIconPath": "static/tabbar/vault-active.png" },
+      { "pagePath": "pages/categories/categories", "text": "分类", "iconPath": "static/tabbar/category.png", "selectedIconPath": "static/tabbar/category-active.png" },
+      { "pagePath": "pages/favorites/favorites", "text": "收藏", "iconPath": "static/tabbar/favorite.png", "selectedIconPath": "static/tabbar/favorite-active.png" },
+      { "pagePath": "pages/profile/profile", "text": "我的", "iconPath": "static/tabbar/profile.png", "selectedIconPath": "static/tabbar/profile-active.png" }
+    ]
+  },
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "密码管家",
+    "navigationBarBackgroundColor": "#ffffff",
+    "backgroundColor": "#f4f4f5",
+    "app-plus": { "titleNView": { "backgroundColor": "#ffffff" } }
+  }
+}
