@@ -81,13 +81,17 @@ onLoad(() => {
 })
 onUnload(() => {
   uni.$off('entryUpdated', onEntryUpdated)
+  if (searchTimer) clearTimeout(searchTimer)
 })
 
 function onSearch() {
   refresh()
 }
+// 关键词搜索防抖：避免每次按键都触发全量解密刷新
+let searchTimer = null
 watch(keyword, () => {
-  refresh()
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(refresh, 200)
 })
 
 function pickCat(name) {

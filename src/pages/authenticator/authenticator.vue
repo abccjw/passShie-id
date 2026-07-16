@@ -28,7 +28,7 @@ import { requireUnlocked } from '@/utils/guard.js'
 import { parseOtpauthUri, buildOtpauthUri } from '@/core/totp.js'
 import TotpItem from '@/components/totp-item.vue'
 import { goBack } from '@/utils/nav.js'
-import { useStatusBarHeight } from '@/utils/ui.js'
+import { useStatusBarHeight, toast, toastSuccess } from '@/utils/ui.js'
 
 const items = ref([])
 const loading = ref(false)

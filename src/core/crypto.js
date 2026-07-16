@@ -288,7 +288,6 @@ export async function encryptEntry(plainObj, vekMaterial) {
   const sm4Nonce = randomBytes(16)
   const layer2 = sm4Ctr(bytesToHex(kSm4), sm4Nonce, layer1)
   const tag = hmacSm3(kSm4, concatBytes(sm4Nonce, layer2))
-  console.log('[crypto] encryptEntry => ptLen=', pt.length, 'layer1Len=', layer1.length, 'ctLen=', layer2.length, 'tagLen=', tag.length)
   return {
     v: 1,
     aesNonce: bytesToB64(aesNonce),
@@ -319,7 +318,6 @@ export async function decryptEntry(payload, vekMaterial) {
     console.error('[crypto] decryptEntry => AES-GCM 解密失败！layer1Len=', layer1.length, 'aesNonceLen=', aesNonce.length)
     throw new Error('AES-GCM 解密失败（密钥错误或密文损坏）')
   }
-  console.log('[crypto] decryptEntry => 成功, ctLen=', layer2.length)
   return JSON.parse(bytesToUtf8(pt))
 }
 
@@ -363,7 +361,6 @@ export async function deriveKek(password, saltBytes, opts = { kdf: KDF.PBKDF2, i
     const m = opts.m || 32768
     const p = opts.p || 1
     const t = opts.t || 3
-    console.log('[crypto] deriveKek => kdf=argon2id m=', m, 'p=', p, 't=', t, 'pwLen=', pwBytes.length, 'saltLen=', saltBytes ? saltBytes.length : 'null')
     return argon2id(pwBytes, saltBytes, { p, m, t, length: 32 })
   }
   // PBKDF2（WebCrypto 或 noble）
@@ -372,7 +369,6 @@ export async function deriveKek(password, saltBytes, opts = { kdf: KDF.PBKDF2, i
   // 或返回不一致的派生结果，导致 setup 与 unlock 的 verifier 不匹配。
   // 因此 App 端强制使用 @noble/hashes 纯 JS 实现；H5/浏览器仍优先使用 WebCrypto。
   if (!isAppRuntime() && hasWebCrypto()) {
-    console.log('[crypto] deriveKek => 走 WebCrypto PBKDF2, iter=', iter, 'pwLen=', pwBytes.length, 'saltLen=', saltBytes ? saltBytes.length : 'null', 'isAppRuntime=', isAppRuntime(), 'hasWebCrypto=', hasWebCrypto())
     const imported = await globalThis.crypto.subtle.importKey('raw', pwBytes, 'PBKDF2', false, ['deriveBits'])
     const bits = await globalThis.crypto.subtle.deriveBits(
       { name: 'PBKDF2', hash: 'SHA-256', salt: saltBytes, iterations: iter },
@@ -381,7 +377,6 @@ export async function deriveKek(password, saltBytes, opts = { kdf: KDF.PBKDF2, i
     )
     return new Uint8Array(bits)
   }
-  console.log('[crypto] deriveKek => 走 noble PBKDF2, iter=', iter, 'pwLen=', pwBytes.length, 'saltLen=', saltBytes ? saltBytes.length : 'null', 'isAppRuntime=', isAppRuntime(), 'hasWebCrypto=', hasWebCrypto())
   return pbkdf2(nobleSha256, pwBytes, saltBytes, { c: iter, dkLen: 32 })
 }
 
@@ -394,7 +389,6 @@ export function verifierFromKek(kek) {
 export async function deriveVerifier(password, saltBytes, opts) {
   const kek = await deriveKek(password, saltBytes, opts)
   const v = verifierFromKek(kek)
-  console.log('[crypto] deriveVerifier =>', v)
   return v
 }
 
@@ -405,17 +399,6 @@ export async function deriveVerifier(password, saltBytes, opts) {
 export async function verifyMasterPasswordAndDerive(password, saltBytes, verifier, opts) {
   const kek = await deriveKek(password, saltBytes, opts)
   const computed = verifierFromKek(kek)
-  // F-17 诊断：定位 setup 与 unlock 的 verifier 不匹配根因（密码字节 / 盐 / 存储回环）
-  console.log(
-    '[crypto] verifyMasterPasswordAndDerive =>',
-    'pwLen=', password == null ? 'null' : password.length,
-    'pwHex=', password == null ? 'null' : bytesToHex(utf8ToBytes(password)),
-    'saltLen=', saltBytes == null ? 'null' : saltBytes.length,
-    'saltHex=', saltBytes == null ? 'null' : bytesToHex(saltBytes),
-    'computedVerifier=', computed,
-    'storedVerifier=', verifier,
-    'match=', computed === verifier
-  )
   return { kek, ok: constantTimeEqual(b64ToBytes(computed), b64ToBytes(verifier)) }
 }
 
@@ -429,7 +412,6 @@ export async function verifyMasterPassword(password, saltBytes, verifier, opts) 
 export async function wrapVek(vekMaterial, kek) {
   const nonce = randomBytes(12)
   const ct = await aesGcmEncrypt(vekMaterial, kek, nonce)
-  console.log('[crypto] wrapVek => vekLen=', vekMaterial.length, 'nonceLen=', nonce.length, 'ctLen=', ct.length)
   return { wrapped: bytesToB64(ct), nonce: bytesToB64(nonce) }
 }
 
@@ -438,7 +420,6 @@ export async function unwrapVek(wrappedObj, kek) {
   const nonce = b64ToBytes(wrappedObj.nonce)
   try {
     const out = await aesGcmDecrypt(ct, kek, nonce)
-    console.log('[crypto] unwrapVek => 成功, ctLen=', ct.length, 'vekLen=', out.length)
     return out
   } catch (e) {
     console.error('[crypto] unwrapVek => 失败！ctLen=', ct.length, 'nonceLen=', nonce.length, 'msg=', e.message)
@@ -463,7 +444,6 @@ export async function wrapWithVek(dataBytes, vekMaterial) {
   const k = deriveAesKey(vekMaterial, 'vek-wrap')
   const nonce = randomBytes(12)
   const ct = await aesGcmEncrypt(dataBytes, k, nonce)
-  console.log('[crypto] wrapWithVek => dataLen=', dataBytes.length, 'ctLen=', ct.length)
   return { wrapped: bytesToB64(ct), nonce: bytesToB64(nonce) }
 }
 
@@ -473,7 +453,6 @@ export async function unwrapWithVek(wrappedObj, vekMaterial) {
   const nonce = b64ToBytes(wrappedObj.nonce)
   try {
     const out = await aesGcmDecrypt(ct, k, nonce)
-    console.log('[crypto] unwrapWithVek => 成功, dataLen=', out.length)
     return out
   } catch (e) {
     console.error('[crypto] unwrapWithVek => 失败！ctLen=', ct.length, 'msg=', e.message)

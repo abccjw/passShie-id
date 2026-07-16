@@ -30,7 +30,7 @@ import { parseOtpauthUri, buildOtpauthUri } from '@/core/totp.js'
 import qrcode from 'qrcode-generator'
 import { evaluatePassword } from '@/core/strengthChecker.js'
 import TotpCode from '@/components/totp-code.vue'
-import { useStatusBarHeight } from '@/utils/ui.js'
+import { useStatusBarHeight, toast, toastSuccess } from '@/utils/ui.js'
 
 const id = ref('')
 const isEdit = computed(() => !!id.value)

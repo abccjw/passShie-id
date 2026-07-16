@@ -89,10 +89,8 @@ async function unlock() {
     error.value = '请输入主密码'
     return
   }
-  console.log('[lock] unlock => 尝试解锁, pwLen=', pwd.value.length)
   try {
     await vault.unlock(pwd.value)
-    console.log('[lock] unlock => 解锁成功')
     uni.reLaunch({ url: '/pages/vault/vault' })
   } catch (e) {
     console.error('[lock] unlock => 失败:', e.message)
@@ -181,14 +179,12 @@ function useBiometric() {
 async function tryBiometricUnlock() {
   try {
     const encryptedPwd = uni.getStorageSync('pm_biometric_encrypted')
-    console.log('[lock] tryBiometricUnlock => pm_biometric_encrypted exists=', !!encryptedPwd, 'len=', encryptedPwd ? encryptedPwd.length : 0)
     if (!encryptedPwd) {
       toast('请先在设置中开启生物识别')
       return
     }
     const password = encryptedPwd
     await vault.unlock(password)
-    console.log('[lock] tryBiometricUnlock => 解锁成功')
     uni.reLaunch({ url: '/pages/vault/vault' })
   } catch (e) {
     console.error('[lock] tryBiometricUnlock => 解锁失败:', e.message)

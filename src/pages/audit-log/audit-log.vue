@@ -24,7 +24,7 @@ import { getAuditLogs, clearAuditLogs } from '@/services/auditLog.js'
 import { requireUnlocked } from '@/utils/guard.js'
 import { vault } from '@/services/appVault.js'
 import { goBack } from '@/utils/nav.js'
-import { useStatusBarHeight } from '@/utils/ui.js'
+import { useStatusBarHeight, toastSuccess } from '@/utils/ui.js'
 
 const logs = ref([])
 const { statusBarHeight } = useStatusBarHeight()

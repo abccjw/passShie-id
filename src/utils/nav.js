@@ -16,13 +16,11 @@
 
 export function goDetail(id) {
   const encoded = encodeURIComponent(id || '')
-  console.log('[nav] goDetail => idLen=', (id || '').length, 'encoded=', encoded.slice(0, 32) + (encoded.length > 32 ? '...' : ''))
   uni.navigateTo({ url: '/pages/entry/detail?id=' + encoded })
 }
 
 export function goEdit(id) {
   const encoded = encodeURIComponent(id || '')
-  console.log('[nav] goEdit => idLen=', (id || '').length, 'encoded=', encoded.slice(0, 32) + (encoded.length > 32 ? '...' : ''))
   uni.navigateTo({ url: '/pages/entry/edit?id=' + encoded })
 }
 

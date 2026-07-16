@@ -23,7 +23,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { requireUnlocked } from '@/utils/guard.js'
-import { useStatusBarHeight } from '@/utils/ui.js'
+import { useStatusBarHeight, toastSuccess, toastError } from '@/utils/ui.js'
 import { b64ToBytes } from '@/core/crypto.js'
 import {
   listFiles,

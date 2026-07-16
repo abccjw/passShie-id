@@ -109,7 +109,6 @@ async function exportPlain() {
     const { path } = await saveTextFileViaSAF(fileName, json)
     addAuditLog(AuditTypes.EXPORT_PLAIN, 'success')
     toastSuccess('已保存到您选择的位置')
-    console.log('[backup] 明文导出完成:', path)
     // #endif
   } catch (e) {
     const msg = e && e.message ? e.message : '导出失败'

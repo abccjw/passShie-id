@@ -29,7 +29,7 @@ import {
 import { evaluatePassword } from '@/core/strengthChecker.js'
 import { setClipboardWithAutoClear } from '@/core/clipboard.js'
 import { goBack as navGoBack } from '@/utils/nav.js'
-import { useStatusBarHeight } from '@/utils/ui.js'
+import { useStatusBarHeight, toastSuccess } from '@/utils/ui.js'
 
 const settings = ref({
   length: 20,

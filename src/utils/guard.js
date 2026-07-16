@@ -31,7 +31,6 @@ export function safeRelaunch(url) {
   // 同一目标正在跳转中：去重
   if (_pendingRelaunch[target]) return
   _pendingRelaunch[target] = true
-  console.log('[guard] safeRelaunch =>', url)
   uni.reLaunch({ url })
   // 跳转完成（或失败）后复位，允许后续再次触发
   setTimeout(() => { _pendingRelaunch[target] = false }, 600)

@@ -31,17 +31,13 @@ function scheduleBackgroundLock() {
   if (backgroundLockTimer) return
   // 外部 Activity（系统文件选择器等）进行中：跳过后台锁定，确保选完文件回来会话仍在
   if (vault.suppressBackgroundLock) {
-    console.log('[app] 外部 Activity 进行中，跳过后台自动锁定')
     return
   }
   if (!vault.isInitializedSync() || !vault.isUnlocked()) {
-    console.log('[app] 无需后台锁定（未初始化或未解锁）')
     return
   }
-  console.log(`[app] 进入后台，计划 ${BACKGROUND_LOCK_DELAY_MS}ms 后自动锁定`)
   backgroundLockTimer = setTimeout(() => {
     backgroundLockTimer = null
-    console.log('[app] 后台超时，执行自动锁定（清空内存会话）')
     vault.lock()
   }, BACKGROUND_LOCK_DELAY_MS)
 }
@@ -51,7 +47,6 @@ function cancelBackgroundLock() {
   if (backgroundLockTimer) {
     clearTimeout(backgroundLockTimer)
     backgroundLockTimer = null
-    console.log('[app] 取消后台自动锁定（提前返回前台）')
   }
 }
 
@@ -67,10 +62,8 @@ export default {
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') {
-          console.log('[app] visibilitychange hidden => 计划后台自动锁定')
           scheduleBackgroundLock()
         } else {
-          console.log('[app] visibilitychange visible => 取消后台自动锁定')
           cancelBackgroundLock()
         }
       })
@@ -82,7 +75,6 @@ export default {
   // 这样即使 App 进程被系统挂起/回收，内存里也不再残留可解密的主密钥。
   onHide() {
     // #ifdef APP-PLUS
-    console.log('[app] onHide => 应用进入后台')
     scheduleBackgroundLock()
     // #endif
   },
@@ -93,7 +85,6 @@ export default {
     // #ifdef APP-PLUS
     cancelBackgroundLock()
     if (vault.isInitializedSync() && !vault.isUnlocked()) {
-      console.log('[app] onShow => 已锁定，强制回到锁屏')
       relaunchToLock()
     }
     // #endif

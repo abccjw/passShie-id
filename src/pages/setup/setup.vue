@@ -66,11 +66,9 @@ const displayLevelText = computed(() => hasPwd.value ? `强度：${levelText[str
 
 function doSetup() {
   submitting.value = true
-  console.log('[setup] doSetup => 开始设置主密码, pwLen=', pwd.value.length)
   vault
     .setup(pwd.value, deviceName.value || '本机')
     .then(() => {
-      console.log('[setup] doSetup => 设置成功')
       toastSuccess('主密码已设置')
       setTimeout(() => uni.reLaunch({ url: '/pages/vault/vault' }), 600)
     })

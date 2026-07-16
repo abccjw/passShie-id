@@ -29,13 +29,16 @@ const TYPE_MAP = {
   IMPORT_PLAIN: { title: '明文导入(密码/备忘录)', icon: 'upload' },
 }
 
+let _deviceName
 function getDeviceName() {
+  if (_deviceName) return _deviceName
   try {
     const sys = uni.getSystemInfoSync()
-    return sys.model || sys.deviceBrand || sys.brand || '本机'
+    _deviceName = sys.model || sys.deviceBrand || sys.brand || '本机'
   } catch (e) {
-    return '本机'
+    _deviceName = '本机'
   }
+  return _deviceName
 }
 
 function generateId() {

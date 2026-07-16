@@ -21,6 +21,7 @@
  */
 
 import { vault } from '@/services/appVault.js'
+import { getErrMsg } from '@/utils/error.js'
 
 /**
  * 导出文本为文件。
@@ -128,14 +129,6 @@ export function importTextFile() {
   // #ifndef H5 || APP-PLUS || MP-WEIXIN
   return Promise.reject(new Error('当前平台不支持文件导入，请使用 App 或浏览器'))
   // #endif
-}
-
-// 统一提取 HTML5+/DOM 的错误信息
-function getErrMsg(e) {
-  if (!e) return '未知错误'
-  if (e.message) return e.message
-  if (e.target && e.target.error && e.target.error.message) return e.target.error.message
-  return '未知错误'
 }
 
 /**

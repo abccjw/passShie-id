@@ -146,7 +146,6 @@ export class VaultService {
     const salt = crypto.randomBytes(16)
     // F-07：主密码 KDF 升级 Argon2id（自适应参数；测试可传轻量 opts 加速）
     const kdf = kdfOpts || getDefaultKdfOptions()
-    console.log('[vault] setup, kdf:', kdf.kdf, 'iterations:', kdf.iterations, 'isAppRuntime:', typeof plus !== 'undefined')
     const kek = await crypto.deriveKek(masterPassword, salt, kdf)
     const verifier = crypto.verifierFromKek(kek) // F-10：单次 KDF 复用 KEK 生成 verifier
     const vekMaterial = crypto.generateVek()
@@ -176,12 +175,6 @@ export class VaultService {
       lockUntil: 0,
       createdAt: new Date().toISOString(),
     }
-    // F-17 诊断：记录落盘的 salt/verifier，供与解锁时 storedVerifier/saltHex 比对，定位存储回环是否损坏
-    console.log('[vault] setup 落盘 =>',
-      'saltB64=', auth.salt,
-      'saltHex=', crypto.bytesToHex(crypto.b64ToBytes(auth.salt)),
-      'verifier=', auth.verifier,
-      'kdf=', JSON.stringify(auth.kdf))
     await this.store.set(KEYS.AUTH, auth)
     await this.store.set(KEYS.ENTRIES, [])
     await this.store.set(KEYS.CATEGORIES, [{ id: UNCATEGORIZED_ID, name: '未分类', system: true }])
@@ -215,7 +208,6 @@ export class VaultService {
       kdf.iterations = parseInt(kdf.iterations, 10) || PBKDF2_DEFAULT_ITER_FALLBACK
     }
     // F-10：单次 KDF 同时派 KEK 并校验主密码，避免双次 KDF
-    console.log('[vault] 尝试解锁, kdf:', kdf.kdf, 'iterations:', kdf.iterations, 'isArgon2:', isArgon2)
     const { kek, ok } = await crypto.verifyMasterPasswordAndDerive(masterPassword, salt, auth.verifier, kdf)
     if (!ok) {
       // 失败累计，达阈值后设定指数退避锁定
@@ -245,7 +237,6 @@ export class VaultService {
         auth.wrappedVEK = newWrappedVEK
         auth.verifier = newVerifier
         auth.kdf = newKdf
-        console.log('[vault] Argon2id -> PBKDF2 迁移完成')
       } catch (e) {
         console.error('[vault] KDF 迁移失败（不影响本次解锁）:', e.message)
       }
@@ -269,10 +260,8 @@ export class VaultService {
     if (typeof kdf.iterations === 'string') {
       kdf.iterations = parseInt(kdf.iterations, 10) || PBKDF2_DEFAULT_ITER_FALLBACK
     }
-    console.log('[vault] changeMasterPassword => 验证旧密码, kdf:', kdf.kdf)
     const { kek: oldKek, ok } = await crypto.verifyMasterPasswordAndDerive(oldPassword, salt, auth.verifier, kdf)
     if (!ok) throw new Error('旧主密码错误')
-    console.log('[vault] changeMasterPassword => 旧密码验证通过，重新派生 KEK')
     const newKdf = crypto.selectKdfParams()
     const newSalt = crypto.randomBytes(16)
     const newKek = await crypto.deriveKek(newPassword, newSalt, newKdf)
@@ -288,10 +277,8 @@ export class VaultService {
     // 若已开启生物识别，同步更新存储的明文主密码，避免解锁失效
     if (uni.getStorageSync('pm_biometric_encrypted')) {
       uni.setStorageSync('pm_biometric_encrypted', newPassword)
-      console.log('[vault] changeMasterPassword => 已同步更新生物识别凭据')
     }
     this.session.kek = newKek
-    console.log('[vault] changeMasterPassword => 完成')
     addAuditLog(AuditTypes.CHANGE_MASTER_PASSWORD, 'success')
     return { ok: true }
   }
@@ -322,7 +309,6 @@ export class VaultService {
    */
   async getRecoveryPhrase() {
     const { vekMaterial } = this._requireSession()
-    console.log('[vault] getRecoveryPhrase => 回显离线恢复短语')
     const auth = await this.store.get(KEYS.AUTH)
     if (!auth || !auth.wrappedRecoverySeed) throw new Error('保险库未初始化恢复短语')
     const seed = await crypto.unwrapWithVek(auth.wrappedRecoverySeed, vekMaterial)
@@ -337,7 +323,6 @@ export class VaultService {
    * @param {string} [deviceName]
    */
   async recoverWithMnemonic(mnemonic, newMasterPassword, deviceName) {
-    console.log('[vault] recoverWithMnemonic => 开始，mnemonic 词数:', (mnemonic || '').trim().split(/\s+/).length)
     const auth = await this.store.get(KEYS.AUTH)
     if (!auth) throw new Error('保险库未初始化')
     if (!auth.wrappedVEK_byRK) throw new Error('当前保险库不支持助记词恢复（需重新初始化）')
@@ -364,7 +349,6 @@ export class VaultService {
   }
 
   lock() {
-    console.log('[vault] lock => 清空内存会话 (VEK/KEK)')
     this.session = null
   }
 
@@ -527,7 +511,6 @@ export class VaultService {
       console.error('[vault] 条目写入后验证失败！记录可能未持久化。entries count:', verify.length)
       throw new Error('条目保存失败：存储写入异常')
     }
-    console.log('[vault] addEntry 成功, id:', record.id, '总条目数:', verify.length)
     return this._toSummary(record)
   }
 
@@ -565,7 +548,6 @@ export class VaultService {
       throw new Error('动态验证码需填写密钥 (secret)')
     }
 
-    console.log('[vault] updateEntry => id:', id, 'type:', plain.type, 'title:', plain.title)
     if (patch.categoryName !== undefined) record.categoryId = await this._resolveCategoryId(patch.categoryName)
     if (patch.tagNames !== undefined) record.tagIds = await this._resolveTagIds(patch.tagNames)
 
@@ -585,7 +567,6 @@ export class VaultService {
     const entries = await this._readEntries()
     const record = entries.find((e) => e.id === id)
     if (!record) throw new Error('条目不存在')
-    console.log('[vault] getEntry => id:', id, 'type:', record.type, 'payloadKeys:', Object.keys(record.encryptedPayload || {}).join(','))
     const plain = await crypto.decryptEntry(record.encryptedPayload, s.vekMaterial)
     return {
       id: record.id,
@@ -625,16 +606,19 @@ export class VaultService {
     const s = this._requireSession()
     const { includeDeleted = false, categoryName, favoriteOnly = false, search = '', mask = true, excludeTypes = [] } = opts
     const entries = await this._readEntries()
-    console.log('[vault] listEntries: 总记录数', entries.length, 'session:', !!s)
     const cats = await this._readCategories()
     const tags = await this._readTags()
+    // 预建 id→对象索引，避免循环内 O(N·C)/O(N·T) 嵌套 find
+    const catMap = new Map(cats.map((c) => [c.id, c]))
+    const tagMap = new Map(tags.map((t) => [t.id, t]))
+    const searchLower = search ? search.toLowerCase() : ''
 
     const out = []
     let decryptFailures = 0
     for (const rec of entries) {
       if (!includeDeleted && rec.deletedAt) continue
       if (excludeTypes && excludeTypes.length && excludeTypes.includes(rec.type)) continue
-      const cat = cats.find((c) => c.id === rec.categoryId)
+      const cat = rec.categoryId != null ? catMap.get(rec.categoryId) : undefined
       if (categoryName && (cat ? cat.name : '未分类') !== categoryName) continue
       if (favoriteOnly && !rec.favorite) continue
 
@@ -647,12 +631,12 @@ export class VaultService {
         console.warn('[vault] 条目解密失败，跳过:', rec.id, decryptErr.message)
         continue
       }
-      if (search) {
+      if (searchLower) {
         const hay = [plain.title, plain.account, plain.note, plain.body, plain.issuer, plain.label]
           .filter(Boolean)
           .join(' ')
           .toLowerCase()
-        if (!hay.includes(search.toLowerCase())) continue
+        if (!hay.includes(searchLower)) continue
       }
       out.push({
         id: rec.id,
@@ -665,7 +649,7 @@ export class VaultService {
         digits: plain.digits || 6,
         period: plain.period || 30,
         categoryName: cat ? cat.name : '未分类',
-        tagNames: rec.tagIds.map((id) => (tags.find((t) => t.id === id) || {}).name).filter(Boolean),
+        tagNames: rec.tagIds.map((id) => (tagMap.get(id) || {}).name).filter(Boolean),
         favorite: rec.favorite,
         syncState: rec.syncState,
         updatedAt: rec.updatedAt,
@@ -673,7 +657,6 @@ export class VaultService {
       })
     }
     out.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
-    console.log('[vault] listEntries: 返回', out.length, '条', decryptFailures > 0 ? `(解密失败${decryptFailures}条)` : '')
     return out
   }
 
@@ -687,7 +670,6 @@ export class VaultService {
     const entries = await this._readEntries()
     const rec = entries.find((e) => e.id === id)
     if (!rec) throw new Error('条目不存在')
-    console.log('[vault] deleteEntry => id:', id)
     rec.deletedAt = new Date().toISOString()
     rec.updatedAt = rec.deletedAt
     rec.version = (rec.version || 0) + 1
@@ -900,7 +882,6 @@ export class VaultService {
   /** 加密导出（备份）.enc：以 VEK 加密完整保险库快照（PRD §5.19）。 */
   async exportVault(fileName = 'vault-backup') {
     const s = this._requireSession()
-    console.log('[vault] exportVault => 加密导出保险库快照')
     const snapshot = {
       entries: await this._readEntries(),
       categories: await this._readCategories(),
@@ -919,7 +900,6 @@ export class VaultService {
    */
   async importVault(payload) {
     const s = this._requireSession()
-    console.log('[vault] importVault => 解密导入保险库快照, payloadKeys:', Object.keys(payload || {}).join(','))
     const snapshot = await crypto.decryptEntry(payload, s.vekMaterial)
     const localEntries = await this._readEntries()
     const importedEntries = snapshot.entries || []

@@ -31,6 +31,7 @@ import {
   splitVek,
 } from '../core/crypto.js'
 import { pickFileViaSAF } from '../utils/fileIO.js'
+import { getErrMsg } from '../utils/error.js'
 
 const META_KEY = 'pm_file_vault_meta'
 
@@ -211,12 +212,4 @@ export function pickFile() {
   // #ifndef H5 || APP-PLUS || MP-WEIXIN
   return Promise.reject(new Error('当前平台不支持文件选择'))
   // #endif
-}
-
-// 统一提取 HTML5+/DOM 的错误信息
-function getErrMsg(e) {
-  if (!e) return '未知错误'
-  if (e.message) return e.message
-  if (e.target && e.target.error && e.target.error.message) return e.target.error.message
-  return '未知错误'
 }

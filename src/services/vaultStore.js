@@ -51,20 +51,13 @@ export class UniVaultStore {
   }
   async get(key) {
     const v = uni.getStorageSync(this.prefix + key)
-    const ok = !(v === '' || v === undefined || v === null)
-    if (key === 'auth' && ok) {
-      console.log('[store] get auth => keys:', Object.keys(v).join(','), 'saltLen=', v.salt ? v.salt.length : 'null', 'kdf=', JSON.stringify(v.kdf))
-    }
-    return ok ? v : null
+    return v === '' || v === undefined || v === null ? null : v
   }
   getSync(key) {
     const v = uni.getStorageSync(this.prefix + key)
     return v === '' || v === undefined || v === null ? null : v
   }
   async set(key, val) {
-    let size = 0
-    try { size = JSON.stringify(val).length } catch (e) { size = -1 }
-    console.log('[store] set =>', key, 'jsonLen=', size)
     uni.setStorageSync(this.prefix + key, val)
   }
   async remove(key) {

@@ -23,7 +23,7 @@
 import { ref, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { goBack } from '@/utils/nav.js'
-import { useStatusBarHeight } from '@/utils/ui.js'
+import { useStatusBarHeight, toast, toastSuccess } from '@/utils/ui.js'
 
 const { statusBarHeight } = useStatusBarHeight()
 const feedbackEmail = 'hba7@foxmail.com'

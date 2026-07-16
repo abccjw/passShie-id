@@ -22,7 +22,7 @@ import { ref, onMounted } from 'vue'
 import { vault } from '@/services/appVault.js'
 import { requireUnlocked } from '@/utils/guard.js'
 import { goBack } from '@/utils/nav.js'
-import { useStatusBarHeight } from '@/utils/ui.js'
+import { useStatusBarHeight, toastSuccess } from '@/utils/ui.js'
 
 const oldPwd = ref('')
 const newPwd = ref('')

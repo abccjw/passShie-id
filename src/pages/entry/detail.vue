@@ -27,7 +27,7 @@ import { setClipboardWithAutoClear } from '@/core/clipboard.js'
 import { requireUnlocked } from '@/utils/guard.js'
 import TotpCode from '@/components/totp-code.vue'
 import { goEdit, goBack } from '@/utils/nav.js'
-import { useStatusBarHeight } from '@/utils/ui.js'
+import { useStatusBarHeight, toastSuccess, toastError } from '@/utils/ui.js'
 
 const id = ref('')
 const entry = ref(null)
