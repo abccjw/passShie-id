@@ -22,7 +22,6 @@
     { "path": "pages/health/health", "style": { "navigationBarTitleText": "密码健康" } },
     { "path": "pages/audit-log/audit-log", "style": { "navigationBarTitleText": "审计日志", "navigationStyle": "custom" } },
     { "path": "pages/backup/backup", "style": { "navigationBarTitleText": "备份与恢复" } },
-    { "path": "pages/settings/settings", "style": { "navigationBarTitleText": "设置", "navigationStyle": "custom" } },
     { "path": "pages/settings/biometric", "style": { "navigationBarTitleText": "生物识别解锁", "navigationStyle": "custom" } },
     { "path": "pages/settings/2fa", "style": { "navigationBarTitleText": "二次认证", "navigationStyle": "custom" } },
     { "path": "pages/settings/changeMasterPassword", "style": { "navigationBarTitleText": "修改主密码", "navigationStyle": "custom" } },
