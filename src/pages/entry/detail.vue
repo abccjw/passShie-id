@@ -26,12 +26,13 @@ import { vault } from '@/services/appVault.js'
 import { setClipboardWithAutoClear } from '@/core/clipboard.js'
 import { requireUnlocked } from '@/utils/guard.js'
 import TotpCode from '@/components/totp-code.vue'
-import { goEdit } from '@/utils/nav.js'
+import { goEdit, goBack } from '@/utils/nav.js'
+import { useStatusBarHeight } from '@/utils/ui.js'
 
 const id = ref('')
 const entry = ref(null)
 const showSecret = ref(false)
-const statusBarHeight = ref(0)
+const { statusBarHeight } = useStatusBarHeight()
 
 const isAccount = computed(() => entry.value && entry.value.type === 'account')
 const isMemo = computed(() => entry.value && entry.value.type === 'memo')
@@ -46,7 +47,7 @@ async function load() {
   try {
     entry.value = await vault.getEntry(id.value)
   } catch (e) {
-    uni.showToast({ title: e.message, icon: 'none' })
+    toastError(e)
   }
 }
 
@@ -79,20 +80,14 @@ function askRemove() {
 async function confirmDelete() {
   deleteVisible.value = false
   await vault.deleteEntry(id.value)
-  uni.showToast({ title: '已移入回收站' })
+  toastSuccess('已移入回收站')
   setTimeout(() => uni.navigateBack(), 500)
 }
 function closeDelete() {
   deleteVisible.value = false
 }
-function goBack() {
-  uni.navigateBack()
-}
-
 onLoad((q) => {
   id.value = q.id || ''
-  const sys = uni.getSystemInfoSync()
-  statusBarHeight.value = sys.statusBarHeight || 0
   // #ifdef APP-PLUS
   plus.navigator.setStatusBarBackground('#F5F5F5')
   plus.navigator.setStatusBarStyle('dark')

@@ -28,6 +28,8 @@ import {
 } from '@/core/passwordGenerator.js'
 import { evaluatePassword } from '@/core/strengthChecker.js'
 import { setClipboardWithAutoClear } from '@/core/clipboard.js'
+import { goBack as navGoBack } from '@/utils/nav.js'
+import { useStatusBarHeight } from '@/utils/ui.js'
 
 const settings = ref({
   length: 20,
@@ -39,7 +41,7 @@ const settings = ref({
 })
 
 const password = ref('')
-const statusBarHeight = ref(0)
+const { statusBarHeight } = useStatusBarHeight()
 const selectMode = ref(false)
 const error = ref('')
 
@@ -91,20 +93,18 @@ function usePassword() {
   if (selectMode.value) {
     uni.$emit('passwordGenerated', password.value)
   } else {
-    uni.showToast({ title: '已保存配置', icon: 'success' })
+    toastSuccess('已保存配置')
   }
   uni.navigateBack()
 }
 
 function goBack() {
   savePasswordGeneratorSettings({ ...settings.value })
-  uni.navigateBack()
+  navGoBack()
 }
 
 onLoad((q) => {
   if (q.mode === 'select') selectMode.value = true
-  const sys = uni.getSystemInfoSync()
-  statusBarHeight.value = sys.statusBarHeight || 0
 })
 
 onShow(() => {

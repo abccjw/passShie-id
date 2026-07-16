@@ -30,6 +30,7 @@ import { parseOtpauthUri, buildOtpauthUri } from '@/core/totp.js'
 import qrcode from 'qrcode-generator'
 import { evaluatePassword } from '@/core/strengthChecker.js'
 import TotpCode from '@/components/totp-code.vue'
+import { useStatusBarHeight } from '@/utils/ui.js'
 
 const id = ref('')
 const isEdit = computed(() => !!id.value)
@@ -47,7 +48,7 @@ const selectedTags = ref([])
 const customFields = ref([])
 const saving = ref(false)
 const error = ref('')
-const statusBarHeight = ref(0)
+const { statusBarHeight } = useStatusBarHeight()
 const showPwd = ref(false)
 const showTagModal = ref(false)
 const tagModalInput = ref('')
@@ -102,8 +103,6 @@ onMounted(async () => {
 
 onLoad((q) => {
   id.value = q.id || ''
-  const sys = uni.getSystemInfoSync()
-  statusBarHeight.value = sys.statusBarHeight || 0
   // #ifdef APP-PLUS
   plus.navigator.setStatusBarBackground('#F5F5F5')
   plus.navigator.setStatusBarStyle('dark')
@@ -171,7 +170,7 @@ function copyOtpauthUri() {
   if (!otpauthUri.value) return
   uni.setClipboardData({
     data: otpauthUri.value,
-    success: () => uni.showToast({ title: '已复制 otpauth 链接', icon: 'none' }),
+    success: () => toast('已复制 otpauth 链接'),
   })
 }
 
@@ -199,17 +198,17 @@ function scanTotpQr() {
         if (parsed.algorithm) algorithm.value = parsed.algorithm
         if (parsed.digits) digits.value = parsed.digits
         if (parsed.period) period.value = parsed.period
-        uni.showToast({ title: '已识别二维码', icon: 'success' })
+        toastSuccess('已识别二维码')
       } else {
         secret.value = (res.result || '').trim()
-        uni.showToast({ title: '已填入密钥', icon: 'success' })
+        toastSuccess('已填入密钥')
       }
     },
     fail() {},
   })
   // #endif
   // #ifndef APP-PLUS || MP-WEIXIN
-  uni.showToast({ title: '请在 App 端使用扫码', icon: 'none' })
+  toast('请在 App 端使用扫码')
   // #endif
 }
 
@@ -321,7 +320,7 @@ async function save() {
   try {
     if (isEdit.value) await vault.updateEntry(id.value, input)
     else await vault.addEntry(input)
-    uni.showToast({ title: '已保存', icon: 'success' })
+    toastSuccess('已保存')
     uni.$emit('entryUpdated')
     setTimeout(() => {
       uni.navigateBack()

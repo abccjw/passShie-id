@@ -22,6 +22,7 @@ import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
 import { requireUnlocked } from '@/utils/guard.js'
+import { toast, toastSuccess, toastError } from '@/utils/ui.js'
 
 const list = ref([])
 const showAdd = ref(false)
@@ -44,7 +45,7 @@ async function confirmAdd() {
     showAdd.value = false
     await load()
   } catch (e) {
-    uni.showToast({ title: e.message, icon: 'none' })
+    toastError(e)
   }
 }
 function openMerge() {
@@ -54,7 +55,7 @@ function openMerge() {
 }
 async function confirmMerge() {
   if (mergeSrc.value === mergeDst.value) {
-    uni.showToast({ title: '源与目标不能相同', icon: 'none' })
+    toast('源与目标不能相同')
     return
   }
   try {
@@ -62,7 +63,7 @@ async function confirmMerge() {
     showMerge.value = false
     await load()
   } catch (e) {
-    uni.showToast({ title: e.message, icon: 'none' })
+    toastError(e)
   }
 }
 const deleteVisible = ref(false)
@@ -77,7 +78,7 @@ async function confirmDelete() {
       await vault.deleteTag(deleteTarget.value.name)
       await load()
     } catch (e) {
-      uni.showToast({ title: e.message, icon: 'none' })
+      toastError(e)
     }
   }
   deleteVisible.value = false

@@ -27,6 +27,7 @@ import { vault } from '@/services/appVault.js'
 import { setClipboardWithAutoClear } from '@/core/clipboard.js'
 import { requireUnlocked } from '@/utils/guard.js'
 import { goDetail, goEdit } from '@/utils/nav.js'
+import { toast, toastSuccess, toastError } from '@/utils/ui.js'
 
 const entries = ref([])
 const categories = ref([])
@@ -48,7 +49,7 @@ async function load() {
     await refresh()
   } catch (e) {
     console.error('[vault] 加载失败:', e)
-    uni.showToast({ title: '加载失败: ' + e.message, icon: 'none' })
+    toast('加载失败: ')
   }
 }
 
@@ -62,7 +63,7 @@ async function refresh() {
     }))
   } catch (e) {
     console.error('[vault] 刷新列表失败:', e)
-    uni.showToast({ title: '刷新失败: ' + e.message, icon: 'none' })
+    toast('刷新失败: ')
   }
 }
 
@@ -107,10 +108,10 @@ async function copyAccount(item) {
     if (detail.account) {
       setClipboard(detail.account, '账号已复制')
     } else {
-      uni.showToast({ title: '无账号可复制', icon: 'none' })
+      toast('无账号可复制')
     }
   } catch (e) {
-    uni.showToast({ title: e.message, icon: 'none' })
+    toastError(e)
   }
 }
 
@@ -120,10 +121,10 @@ async function copyPassword(item) {
     if (detail.password) {
       setClipboard(detail.password, '密码已复制')
     } else {
-      uni.showToast({ title: '无密码可复制', icon: 'none' })
+      toast('无密码可复制')
     }
   } catch (e) {
-    uni.showToast({ title: e.message, icon: 'none' })
+    toastError(e)
   }
 }
 

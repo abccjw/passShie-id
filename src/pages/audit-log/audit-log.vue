@@ -23,20 +23,16 @@ import { onShow } from '@dcloudio/uni-app'
 import { getAuditLogs, clearAuditLogs } from '@/services/auditLog.js'
 import { requireUnlocked } from '@/utils/guard.js'
 import { vault } from '@/services/appVault.js'
+import { goBack } from '@/utils/nav.js'
+import { useStatusBarHeight } from '@/utils/ui.js'
 
 const logs = ref([])
-const statusBarHeight = ref(0)
+const { statusBarHeight } = useStatusBarHeight()
 
 onShow(() => {
   if (!requireUnlocked()) return
   logs.value = getAuditLogs()
-  const sys = uni.getSystemInfoSync()
-  statusBarHeight.value = sys.statusBarHeight || 0
 })
-
-function goBack() {
-  uni.navigateBack()
-}
 
 /* --------------------------- 清空全部审计日志 --------------------------- */
 const clearVisible = ref(false)
@@ -89,7 +85,7 @@ async function confirmClear() {
     logs.value = []
     clearVisible.value = false
     clearClearTimer()
-    uni.showToast({ title: '已清空全部审计日志', icon: 'success' })
+    toastSuccess('已清空全部审计日志')
   } catch (e) {
     clearError.value = e.message || '清空失败'
   }

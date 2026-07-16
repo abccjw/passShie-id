@@ -25,9 +25,11 @@ import { vault } from '@/services/appVault.js'
 import { requireUnlocked, relaunchToLock } from '@/utils/guard.js'
 import { enableBiometric, disableBiometric } from '@/utils/biometric.js'
 import BiometricEnableDialog from '@/components/biometric-enable-dialog.vue'
+import { goBack } from '@/utils/nav.js'
+import { useStatusBarHeight } from '@/utils/ui.js'
 
 const settings = ref({})
-const statusBarHeight = ref(0)
+const { statusBarHeight } = useStatusBarHeight()
 const biometricDialogVisible = ref(false)
 
 onMounted(load)
@@ -36,13 +38,8 @@ onShow(load)
 async function load() {
   if (!requireUnlocked()) return
   settings.value = await vault.getSettings()
-  const sys = uni.getSystemInfoSync()
-  statusBarHeight.value = sys.statusBarHeight || 0
 }
 
-function goBack() {
-  uni.navigateBack()
-}
 function go(url) {
   uni.navigateTo({ url })
 }

@@ -23,6 +23,7 @@ import { ref, onMounted, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
 import { requireUnlocked } from '@/utils/guard.js'
+import { toast, toastSuccess, toastError } from '@/utils/ui.js'
 
 const s = ref({ autoLockSeconds: 300, clipboardClearSeconds: 30, clipboardClearEnabled: true, wipeEnabled: false })
 const wipeConfirm = ref(false)
@@ -80,7 +81,7 @@ function confirmWipe() {
   vault.updateSettings({ wipeEnabled: true })
   s.value = { ...s.value, wipeEnabled: true }
   wipeConfirm.value = false
-  uni.showToast({ title: '已开启擦除策略（不可逆）', icon: 'none' })
+  toast('已开启擦除策略（不可逆）')
 }
 function go(url) {
   uni.navigateTo({ url })

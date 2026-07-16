@@ -23,6 +23,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { requireUnlocked } from '@/utils/guard.js'
+import { useStatusBarHeight } from '@/utils/ui.js'
 import { b64ToBytes } from '@/core/crypto.js'
 import {
   listFiles,
@@ -37,7 +38,7 @@ import {
   mimeType,
 } from '@/services/fileVault.js'
 
-const statusBarHeight = ref(0)
+const { statusBarHeight } = useStatusBarHeight()
 const files = ref([])
 const loading = ref(false)
 const previewFile = ref(null)
@@ -53,8 +54,6 @@ const pendingDeleteFile = ref(null)
 
 onMounted(() => {
   if (!requireUnlocked()) return
-  const sys = uni.getSystemInfoSync()
-  statusBarHeight.value = sys.statusBarHeight || 0
   // #ifdef APP-PLUS
   plus.navigator.setStatusBarBackground('#F5F5F5')
   plus.navigator.setStatusBarStyle('dark')
@@ -83,11 +82,11 @@ async function onUpload() {
   try {
     const picked = await pickFile()
     await addFile(picked)
-    uni.showToast({ title: '上传成功', icon: 'success' })
+    toastSuccess('上传成功')
     loadFiles()
   } catch (e) {
     if (e.message !== '已取消选择') {
-      uni.showToast({ title: e.message || '上传失败', icon: 'none' })
+      toastError(e, '上传失败')
     }
   } finally {
     loading.value = false
@@ -151,7 +150,7 @@ async function previewFileItem(file) {
       showTextDialog.value = true
     }
   } catch (e) {
-    uni.showToast({ title: e.message || '预览失败', icon: 'none' })
+    toastError(e, '预览失败')
   } finally {
     loading.value = false
   }
@@ -175,9 +174,9 @@ async function doDelete(id) {
   try {
     await deleteFile(id)
     loadFiles()
-    uni.showToast({ title: '已删除', icon: 'success' })
+    toastSuccess('已删除')
   } catch (e) {
-    uni.showToast({ title: e.message || '删除失败', icon: 'none' })
+    toastError(e, '删除失败')
   }
 }
 
@@ -197,7 +196,7 @@ function copyText() {
   if (!previewText.value) return
   uni.setClipboardData({
     data: previewText.value,
-    success: () => uni.showToast({ title: '已复制', icon: 'success' }),
+    success: () => toastSuccess('已复制'),
   })
 }
 </script>

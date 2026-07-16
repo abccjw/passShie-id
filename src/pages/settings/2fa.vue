@@ -22,17 +22,17 @@ import { ref, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
 import { requireUnlocked } from '@/utils/guard.js'
+import { goBack } from '@/utils/nav.js'
+import { useStatusBarHeight } from '@/utils/ui.js'
 
 const s = ref({})
-const statusBarHeight = ref(0)
+const { statusBarHeight } = useStatusBarHeight()
 
 onMounted(load)
 onShow(load)
 async function load() {
   if (!requireUnlocked()) return
   s.value = await vault.getSettings()
-  const sys = uni.getSystemInfoSync()
-  statusBarHeight.value = sys.statusBarHeight || 0
 }
 
 async function on2faChange(e) {
@@ -41,9 +41,6 @@ async function on2faChange(e) {
   s.value = { ...s.value, totpUnlockEnabled: val }
 }
 
-function goBack() {
-  uni.navigateBack()
-}
 </script>
 
 <template>

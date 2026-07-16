@@ -20,6 +20,7 @@
  */
 
 import { vault } from '@/services/appVault.js'
+import { toast, toastSuccess, toastError } from '@/utils/ui.js'
 
 export function createClipboardClearer(clearFn, defaultTimeoutMs = 30000) {
   let timer = null
@@ -80,14 +81,14 @@ export async function setClipboardWithAutoClear(data, label) {
           const ms = settings.clipboardClearSeconds * 1000
           _timer = setTimeout(() => clearClipboard(), ms)
           const sec = settings.clipboardClearSeconds
-          uni.showToast({ title: `${label || '已复制'}，${sec}s 后清除`, icon: 'none' })
+          toast(`${label || '已复制'}，${sec}s 后清除`)
         } else {
-          uni.showToast({ title: label || '已复制', icon: 'none' })
+          toast(label || '已复制')
         }
         resolve()
       },
       fail: () => {
-        uni.showToast({ title: '复制失败', icon: 'none' })
+        toast('复制失败')
         resolve()
       },
     })

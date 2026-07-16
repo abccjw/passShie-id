@@ -18,6 +18,7 @@ import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
 import { evaluatePassword, validateMasterPassword } from '@/core/strengthChecker.js'
+import { toast, toastSuccess, toastError } from '@/utils/ui.js'
 
 onLoad(() => {
   // #ifdef APP-PLUS
@@ -70,11 +71,11 @@ function doSetup() {
     .setup(pwd.value, deviceName.value || '本机')
     .then(() => {
       console.log('[setup] doSetup => 设置成功')
-      uni.showToast({ title: '主密码已设置', icon: 'success' })
+      toastSuccess('主密码已设置')
       setTimeout(() => uni.reLaunch({ url: '/pages/vault/vault' }), 600)
     })
     .catch((e) => {
-      uni.showToast({ title: e.message || '设置失败', icon: 'none' })
+      toastError(e, '设置失败')
     })
     .finally(() => {
       submitting.value = false
@@ -105,7 +106,7 @@ function cancelWeak() {
 }
 async function onSubmit() {
   if (!match.value) {
-    uni.showToast({ title: '两次输入不一致', icon: 'none' })
+    toast('两次输入不一致')
     return
   }
   const check = validateMasterPassword(pwd.value)

@@ -23,6 +23,7 @@ import { onShow } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
 import { requireUnlocked } from '@/utils/guard.js'
 import { goEdit } from '@/utils/nav.js'
+import { toast, toastSuccess, toastError } from '@/utils/ui.js'
 
 const report = ref(null)
 const loading = ref(false)
@@ -33,7 +34,7 @@ async function run() {
   try {
     report.value = await vault.healthCheck()
   } catch (e) {
-    uni.showToast({ title: e.message, icon: 'none' })
+    toastError(e)
   } finally {
     loading.value = false
   }

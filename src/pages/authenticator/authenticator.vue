@@ -27,10 +27,12 @@ import { vault } from '@/services/appVault.js'
 import { requireUnlocked } from '@/utils/guard.js'
 import { parseOtpauthUri, buildOtpauthUri } from '@/core/totp.js'
 import TotpItem from '@/components/totp-item.vue'
+import { goBack } from '@/utils/nav.js'
+import { useStatusBarHeight } from '@/utils/ui.js'
 
 const items = ref([])
 const loading = ref(false)
-const statusBarHeight = ref(0)
+const { statusBarHeight } = useStatusBarHeight()
 const addSheetVisible = ref(false)
 const addSheetItems = [
   { label: '扫描二维码' },
@@ -88,11 +90,11 @@ function scan() {
       } else if (raw.trim()) {
         uni.navigateTo({ url: buildEditUrl({ secret: raw.trim(), issuer: '', label: '', algorithm: 'SHA1', digits: 6, period: 30 }) })
       } else {
-        uni.showToast({ title: '未能识别二维码内容', icon: 'none' })
+        toast('未能识别二维码内容')
       }
     },
     fail: () => {
-      uni.showToast({ title: '扫描不可用，请使用「手动输入」', icon: 'none' })
+      toast('扫描不可用，请使用「手动输入」')
     },
   })
 }
@@ -103,12 +105,6 @@ function manualAdd() {
 
 function addAccount() {
   addSheetVisible.value = true
-}
-
-function goBack() {
-  const pages = getCurrentPages()
-  if (pages.length > 1) uni.navigateBack()
-  else uni.switchTab({ url: '/pages/vault/vault' })
 }
 
 function onAddSheetSelected(e) {
@@ -145,10 +141,10 @@ async function onDeleteConfirm() {
   if (!item) return
   try {
     await vault.deleteEntry(item.id)
-    uni.showToast({ title: '已删除', icon: 'success' })
+    toastSuccess('已删除')
     await load()
   } catch (e) {
-    uni.showToast({ title: '删除失败：' + (e && e.message ? e.message : e), icon: 'none' })
+    toast('删除失败：')
   } finally {
     pendingDeleteItem.value = null
   }
@@ -160,8 +156,6 @@ function onDeleteCancel() {
 }
 
 onLoad(() => {
-  const sys = uni.getSystemInfoSync()
-  statusBarHeight.value = sys.statusBarHeight || 0
   // #ifdef APP-PLUS
   plus.navigator.setStatusBarBackground('#FFFFFF')
   plus.navigator.setStatusBarStyle('dark')

@@ -17,6 +17,7 @@
 import { ref, computed, onUnmounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
+import { toast, toastSuccess, toastError } from '@/utils/ui.js'
 
 const pwd = ref('')
 const showPwd = ref(false)
@@ -151,7 +152,7 @@ onUnmounted(clearResetTimer)
 function useBiometric() {
   // #ifdef APP-PLUS
   if (!biometricAvailable.value) {
-    uni.showToast({ title: '当前设备不支持生物识别', icon: 'none' })
+    toast('当前设备不支持生物识别')
     return
   }
   // 优先使用设备实际支持的识别方式（指纹 / 面容），未探测到则回退指纹
@@ -164,7 +165,7 @@ function useBiometric() {
       if (soterRes.errCode === 0) {
         tryBiometricUnlock()
       } else {
-        uni.showToast({ title: '验证失败', icon: 'none' })
+        toast('验证失败')
       }
     },
     fail() {
@@ -173,7 +174,7 @@ function useBiometric() {
   })
   // #endif
   // #ifndef APP-PLUS
-  uni.showToast({ title: '仅 App 端支持生物识别', icon: 'none' })
+  toast('仅 App 端支持生物识别')
   // #endif
 }
 
@@ -182,7 +183,7 @@ async function tryBiometricUnlock() {
     const encryptedPwd = uni.getStorageSync('pm_biometric_encrypted')
     console.log('[lock] tryBiometricUnlock => pm_biometric_encrypted exists=', !!encryptedPwd, 'len=', encryptedPwd ? encryptedPwd.length : 0)
     if (!encryptedPwd) {
-      uni.showToast({ title: '请先在设置中开启生物识别', icon: 'none' })
+      toast('请先在设置中开启生物识别')
       return
     }
     const password = encryptedPwd
@@ -191,7 +192,7 @@ async function tryBiometricUnlock() {
     uni.reLaunch({ url: '/pages/vault/vault' })
   } catch (e) {
     console.error('[lock] tryBiometricUnlock => 解锁失败:', e.message)
-    uni.showToast({ title: '生物识别解锁失败，请输入主密码', icon: 'none' })
+    toast('生物识别解锁失败，请输入主密码')
   }
 }
 </script>

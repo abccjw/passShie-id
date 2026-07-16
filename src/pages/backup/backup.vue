@@ -29,6 +29,7 @@ import { vault } from '@/services/appVault.js'
 import { requireUnlocked } from '@/utils/guard.js'
 import { addAuditLog, AuditTypes } from '@/services/auditLog.js'
 import { exportTextFile, importTextFile, saveTextFileViaSAF } from '@/utils/fileIO.js'
+import { toast, toastSuccess, toastError } from '@/utils/ui.js'
 
 const forced = ref(false)
 const exporting = ref(false)
@@ -62,10 +63,10 @@ async function confirmExport() {
     // 真实环境写入 .enc 文件（plus.io / FileSystemManager）；此处以剪贴板分发便于演示
     uni.setClipboardData({
       data: json,
-      success: () => uni.showToast({ title: '已生成加密导出（已复制到剪贴板）', icon: 'none' }),
+      success: () => toast('已生成加密导出（已复制到剪贴板）'),
     })
   } catch (e) {
-    uni.showToast({ title: e.message, icon: 'none' })
+    toastError(e)
   } finally {
     exporting.value = false
   }
@@ -73,7 +74,7 @@ async function confirmExport() {
 
 async function showRecovery() {
   if (!vault.isUnlocked()) {
-    uni.showToast({ title: '请先解锁', icon: 'none' })
+    toast('请先解锁')
     return
   }
   // F-03 修复：离线恢复短语改为 BIP39 风格助记词（24 词，带校验和），由 wrappedRecoverySeed 还原种子后编码。
@@ -82,14 +83,14 @@ async function showRecovery() {
     phrase.value = await vault.getRecoveryPhrase()
     showPhrase.value = true
   } catch (e) {
-    uni.showToast({ title: e.message, icon: 'none' })
+    toastError(e)
   }
 }
 
 // —— 明文 JSON 导出 / 导入（账号与备忘录）——
 async function exportPlain() {
   if (!vault.isUnlocked()) {
-    uni.showToast({ title: '请先解锁', icon: 'none' })
+    toast('请先解锁')
     return
   }
   exporting.value = true
@@ -107,13 +108,13 @@ async function exportPlain() {
     // App 端：调起系统「另存为」对话框，用户自选文件夹 + 文件名（无需任何权限）
     const { path } = await saveTextFileViaSAF(fileName, json)
     addAuditLog(AuditTypes.EXPORT_PLAIN, 'success')
-    uni.showToast({ title: '已保存到您选择的位置', icon: 'success' })
+    toastSuccess('已保存到您选择的位置')
     console.log('[backup] 明文导出完成:', path)
     // #endif
   } catch (e) {
     const msg = e && e.message ? e.message : '导出失败'
     if (msg.indexOf('取消') === -1) {
-      uni.showToast({ title: msg, icon: 'none' })
+      toast(msg)
     }
   } finally {
     exporting.value = false
@@ -124,14 +125,14 @@ function copyExportPath() {
   if (!exportPath.value) return
   uni.setClipboardData({
     data: exportPath.value,
-    success: () => uni.showToast({ title: '路径已复制', icon: 'none' }),
+    success: () => toast('路径已复制'),
   })
   showExportPath.value = false
 }
 
 async function importPlain() {
   if (!vault.isUnlocked()) {
-    uni.showToast({ title: '请先解锁', icon: 'none' })
+    toast('请先解锁')
     return
   }
   importing.value = true
@@ -155,13 +156,10 @@ async function importPlain() {
     }
     const res = await vault.importPlainEntries(data)
     addAuditLog(AuditTypes.IMPORT_PLAIN, 'success')
-    uni.showToast({
-      title: `导入完成：新增${res.added} 更新${res.updated}${res.skipped ? ' 跳过' + res.skipped : ''}`,
-      icon: 'none',
-    })
+    toast(`导入完成：新增${res.added} 更新${res.updated}${res.skipped ? ' 跳过' + res.skipped : ''}`)
     uni.$emit('entryUpdated')
   } catch (e) {
-    uni.showToast({ title: e.message || '导入失败', icon: 'none' })
+    toastError(e, '导入失败')
   } finally {
     importing.value = false
   }

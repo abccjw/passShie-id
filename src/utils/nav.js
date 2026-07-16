@@ -25,3 +25,19 @@ export function goEdit(id) {
   console.log('[nav] goEdit => idLen=', (id || '').length, 'encoded=', encoded.slice(0, 32) + (encoded.length > 32 ? '...' : ''))
   uni.navigateTo({ url: '/pages/entry/edit?id=' + encoded })
 }
+
+/**
+ * 返回上一页；若已是栈底（如被分享/直达打开），则切回保险库主页，避免「返回无效」卡死。
+ * 各子页面原先各自重复实现了一份，统一收敛到这里。
+ * @param {string} [fallbackUrl] 栈底时的回退地址，默认 /pages/vault/vault
+ */
+export function goBack(fallbackUrl = '/pages/vault/vault') {
+  const pages = getCurrentPages()
+  if (pages.length > 1) {
+    uni.navigateBack()
+  } else if (fallbackUrl) {
+    uni.switchTab({ url: fallbackUrl })
+  } else {
+    uni.reLaunch({ url: fallbackUrl || '/pages/vault/vault' })
+  }
+}

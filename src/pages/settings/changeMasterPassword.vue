@@ -21,6 +21,8 @@
 import { ref, onMounted } from 'vue'
 import { vault } from '@/services/appVault.js'
 import { requireUnlocked } from '@/utils/guard.js'
+import { goBack } from '@/utils/nav.js'
+import { useStatusBarHeight } from '@/utils/ui.js'
 
 const oldPwd = ref('')
 const newPwd = ref('')
@@ -30,12 +32,10 @@ const showNew = ref(false)
 const showConfirm = ref(false)
 const error = ref('')
 const saving = ref(false)
-const statusBarHeight = ref(0)
+const { statusBarHeight } = useStatusBarHeight()
 
 onMounted(() => {
   requireUnlocked()
-  const sys = uni.getSystemInfoSync()
-  statusBarHeight.value = sys.statusBarHeight || 0
 })
 
 async function save() {
@@ -48,7 +48,7 @@ async function save() {
   saving.value = true
   try {
     await vault.changeMasterPassword(oldPwd.value, newPwd.value)
-    uni.showToast({ title: '主密码已修改', icon: 'success' })
+    toastSuccess('主密码已修改')
     setTimeout(() => uni.navigateBack(), 800)
   } catch (e) {
     error.value = e.message
@@ -57,9 +57,6 @@ async function save() {
   }
 }
 
-function goBack() {
-  uni.navigateBack()
-}
 </script>
 
 <template>

@@ -23,6 +23,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { generateTotp } from '@/core/totp.js'
 import { setClipboardWithAutoClear } from '@/core/clipboard.js'
+import { toast, toastSuccess, toastError } from '@/utils/ui.js'
 
 const props = defineProps({
   issuer: { type: String, default: '' },
@@ -134,7 +135,7 @@ const codeDisplay = computed(() => formatCode(code.value))
 
 function copy() {
   if (!code.value) {
-    uni.showToast({ title: '暂无可用验证码', icon: 'none' })
+    toast('暂无可用验证码')
     return
   }
   setClipboardWithAutoClear(code.value, '已复制')

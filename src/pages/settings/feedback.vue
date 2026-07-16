@@ -22,30 +22,26 @@
  */
 import { ref, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import { goBack } from '@/utils/nav.js'
+import { useStatusBarHeight } from '@/utils/ui.js'
 
-const statusBarHeight = ref(0)
+const { statusBarHeight } = useStatusBarHeight()
 const feedbackEmail = 'hba7@foxmail.com'
 
 onMounted(load)
 onShow(load)
 function load() {
-  const sys = uni.getSystemInfoSync()
-  statusBarHeight.value = sys.statusBarHeight || 0
   // #ifdef APP-PLUS
   plus.navigator.setStatusBarBackground('#F5F5F5')
   plus.navigator.setStatusBarStyle('dark')
   // #endif
 }
 
-function goBack() {
-  uni.navigateBack()
-}
-
 function copyEmail() {
   uni.setClipboardData({
     data: feedbackEmail,
-    success: () => uni.showToast({ title: '邮箱已复制', icon: 'success' }),
-    fail: () => uni.showToast({ title: '复制失败', icon: 'none' }),
+    success: () => toastSuccess('邮箱已复制'),
+    fail: () => toast('复制失败'),
   })
 }
 </script>

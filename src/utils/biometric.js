@@ -20,6 +20,7 @@
  */
 
 import { vault } from '@/services/appVault.js'
+import { toast, toastSuccess, toastError } from '@/utils/ui.js'
 
 export async function enableBiometric(password) {
   if (!password) {
@@ -33,11 +34,11 @@ export async function enableBiometric(password) {
     uni.setStorageSync('pm_biometric_encrypted', password)
     await vault.updateSettings({ biometricEnabled: true })
     console.log('[biometric] enableBiometric => 成功，pm_biometric_encrypted 已写入')
-    uni.showToast({ title: '已开启生物识别', icon: 'success' })
+    toastSuccess('已开启生物识别')
     return { ok: true }
   } catch (e) {
     console.error('[biometric] enableBiometric => 验证失败:', e.message)
-    uni.showToast({ title: '密码错误', icon: 'none' })
+    toast('密码错误')
     return { ok: false }
   }
 }
