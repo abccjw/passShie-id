@@ -1,3 +1,17 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 import { describe, it, expect, beforeEach, beforeAll } from 'vitest'
 import { VaultService, maskAccount, setDefaultKdfOptions } from '../src/services/entryService.js'
 import { MemoryVaultStore } from '../src/services/vaultStore.js'
@@ -61,7 +75,7 @@ describe('VaultService: 条目增删改查 (PRD §5.1 / §5.2)', () => {
     await svc.setup('Master#Passw0rd!2026')
   })
 
-  it('新增账号条目并可在列表中看到（加密存储）', async () => {
+  it('新增账号并可在列表中看到（加密存储）', async () => {
     const sum = await svc.addEntry({
       type: 'account',
       title: 'GitHub',
@@ -82,7 +96,7 @@ describe('VaultService: 条目增删改查 (PRD §5.1 / §5.2)', () => {
     expect(raw).not.toContain('S3cr3t!Pass')
   })
 
-  it('必填校验：账号条目缺账号/密码报错', async () => {
+  it('必填校验：账号缺账号/密码报错', async () => {
     await expect(svc.addEntry({ type: 'account', title: 'x' })).rejects.toThrow()
   })
 
@@ -96,7 +110,7 @@ describe('VaultService: 条目增删改查 (PRD §5.1 / §5.2)', () => {
     expect(after.password).toBe('NewPass2!bbbb')
   })
 
-  it('备忘录条目支持纯文本正文', async () => {
+  it('备忘录支持纯文本正文', async () => {
     const m = await svc.addEntry({ type: 'memo', title: '日记', body: '这是私密备忘内容' })
     const got = await svc.getEntry(m.id)
     expect(got.body).toBe('这是私密备忘内容')

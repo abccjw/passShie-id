@@ -1,3 +1,17 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 /**
  * crypto.js — 密码管家核心加密模块
  *
@@ -5,7 +19,7 @@
  *  - 两级 AEAD 级联：明文 → AES-256-GCM(K_AES) → 中间密文 → SM4-CTR(K_SM4) + HMAC-SM3 标签 → 最终密文
  *  - VEK（384-bit 材料）= K_AES(32B) + K_SM4(16B)；SM4 为 AEAD 模式（CTR + HMAC-SM3 充当认证标签）
  *  - KEK 由主密码经 KDF 派生（此处以 PBKDF2-SHA256 占位，生产应替换为 Argon2id 原生模块，见 §6/§7）
- *  - SM2 信封加密用于零知识云端同步（§5.16）
+ *  - SM2 信封加密（§5.16）：保留的底层能力，当前 App 无云同步功能，仅测试覆盖
  *  - 密码指纹用于重复密码检测（§5.24），确定性、不可逆、不暴露明文
  *
  * 运行环境：依赖 Web Crypto（globalThis.crypto.subtle，Node 20+ / 浏览器 / H5 可用）。

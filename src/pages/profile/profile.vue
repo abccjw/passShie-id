@@ -1,84 +1,234 @@
 <script setup>
+
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/**
+ * 「我的」页（受保护页面）
+ *  - 聚合生物识别开关（弹窗二次确认主密码）、修改主密码入口、密码审计、备份、意见反馈等。
+ *  - 纯本地单设备应用，无云同步。
+ */
 import { ref, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
 import { requireUnlocked } from '@/utils/guard.js'
 import { enableBiometric, disableBiometric } from '@/utils/biometric.js'
+import BiometricEnableDialog from '@/components/biometric-enable-dialog.vue'
 
-const deviceName = ref('')
-const entryCount = ref(0)
 const settings = ref({})
+const statusBarHeight = ref(0)
+const biometricDialogVisible = ref(false)
 
 onMounted(load)
 onShow(load)
+
 async function load() {
   if (!requireUnlocked()) return
-  const info = await vault.getDeviceInfo()
-  deviceName.value = info.deviceName || '本机'
-  entryCount.value = (await vault.listEntries()).length
   settings.value = await vault.getSettings()
+  const sys = uni.getSystemInfoSync()
+  statusBarHeight.value = sys.statusBarHeight || 0
 }
 
-function lockNow() {
-  vault.lock()
-  uni.reLaunch({ url: '/pages/lock/lock' })
+function goBack() {
+  uni.navigateBack()
 }
 function go(url) {
   uni.navigateTo({ url })
 }
 
-async function onBiometricChange(c) {
-  console.log('[profile] onBiometricChange =>', c.value)
-  if (c.value) {
-    const { ok } = await enableBiometric()
-    if (ok) settings.value = { ...settings.value, biometricEnabled: true }
+async function onBiometricChange(e) {
+  const val = e.value
+  if (val) {
+    biometricDialogVisible.value = true
   } else {
     await disableBiometric()
     settings.value = { ...settings.value, biometricEnabled: false }
   }
 }
+
+function onBiometricConfirm(password) {
+  enableBiometric(password).then(({ ok }) => {
+    if (ok) settings.value = { ...settings.value, biometricEnabled: true }
+  })
+}
+
+function onBiometricCancel() {
+  // 用户取消：开关保持关闭，settings 仍为 false
+}
+
+function lockNow() {
+  vault.lockAndStayOnPassword()
+  uni.reLaunch({ url: '/pages/lock/lock' })
+}
 </script>
 
 <template>
   <view class="page-bg profile">
-    <view class="card me">
-      <t-avatar icon="lock-on" size="large" shape="round" />
-      <view>
-        <view class="name">{{ deviceName }}</view>
-        <view class="sub">{{ entryCount }} 条保险库记录</view>
+    <view class="nav-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
+      <view class="nav-bar-inner">
+        <view class="nav-btn" @click="goBack">
+          <t-icon name="chevron-left" size="44rpx" color="#18191C" />
+        </view>
+        <view class="nav-title">设置</view>
+        <view class="nav-btn" />
       </view>
     </view>
 
-    <view class="card">
-      <t-cell title="安全设置" left-icon="lock-on" :arrow="true" @click="go('/pages/security/security')" />
-      <!-- 备份与恢复页面暂时屏蔽，待功能完善后恢复 -->
-      <!-- <t-cell title="备份与恢复" left-icon="verify" :arrow="true" @click="go('/pages/backup/backup')" /> -->
-      <t-cell title="密码健康" left-icon="heart" :arrow="true" @click="go('/pages/health/health')" />
-      <t-cell title="分类管理" left-icon="app" :arrow="true" @click="go('/pages/categories/categories')" />
-      <t-cell title="标签管理" left-icon="usergroup" :arrow="true" @click="go('/pages/tags/tags')" />
-      <t-cell title="回收站" left-icon="delete" :arrow="true" @click="go('/pages/trash/trash')" />
+    <view class="group">
+      <view class="group-title">安全设置</view>
+      <view class="card">
+        <t-cell
+          title="生物识别解锁"
+          :left-icon="{ name: 'fingerprint', color: '#0052D9', size: '40rpx' }"
+        >
+          <template #note>
+            <t-switch
+              :value="settings.biometricEnabled"
+              custom-style="--td-brand-color: #0052D9; --td-brand-color-active: #0048C0;"
+              @change="onBiometricChange"
+            />
+          </template>
+        </t-cell>
+        <t-cell
+          title="二次认证 (2FA)"
+          :left-icon="{ name: 'secured', color: '#0052D9', size: '40rpx' }"
+          :arrow="true"
+          @click="go('/pages/settings/2fa')"
+        />
+        <t-cell
+          title="锁定与防暴"
+          :left-icon="{ name: 'lock-on', color: '#0052D9', size: '40rpx' }"
+          :arrow="true"
+          @click="go('/pages/security/security')"
+        />
+        <t-cell
+          title="修改主密码"
+          :left-icon="{ name: 'key', color: '#0052D9', size: '40rpx' }"
+          :arrow="true"
+          @click="go('/pages/settings/changeMasterPassword')"
+        />
+      </view>
     </view>
 
-    <view class="card">
-      <t-cell title="云端同步" left-icon="cloud">
-        <template #note><t-switch :value="settings.cloudSyncEnabled" @change="(c)=>vault.updateSettings({cloudSyncEnabled:c.value})" /></template>
-      </t-cell>
-      <t-cell title="生物识别解锁" left-icon="fingerprint">
-        <template #note><t-switch :value="settings.biometricEnabled" @change="onBiometricChange" /></template>
-      </t-cell>
-      <t-cell title="解锁验证 (2FA)" left-icon="verify">
-        <template #note><t-switch :value="settings.totpUnlockEnabled" @change="(c)=>vault.updateSettings({totpUnlockEnabled:c.value})" /></template>
-      </t-cell>
+    <view class="group">
+      <view class="group-title">审计</view>
+      <view class="card">
+        <t-cell
+          title="密码审计"
+          :left-icon="{ name: 'verified', color: '#0052D9', size: '40rpx' }"
+          :arrow="true"
+          @click="go('/pages/health/health')"
+        />
+        <t-cell
+          title="本地审计日志"
+          :left-icon="{ name: 'file', color: '#0052D9', size: '40rpx' }"
+          :arrow="true"
+          @click="go('/pages/audit-log/audit-log')"
+        />
+      </view>
     </view>
 
-    <t-button theme="default" size="large" block @click="lockNow">锁定保险库</t-button>
+    <view class="group">
+      <view class="group-title">备份</view>
+      <view class="card">
+        <t-cell
+          title="加密导出 (备份)"
+          :left-icon="{ name: 'download', color: '#18191C', size: '40rpx' }"
+          :arrow="true"
+          @click="go('/pages/backup/backup')"
+        />
+      </view>
+    </view>
+
+    <view class="group">
+      <view class="group-title">支持</view>
+      <view class="card">
+        <t-cell
+          title="意见反馈"
+          :left-icon="{ name: 'mail', color: '#0052D9', size: '40rpx' }"
+          :arrow="true"
+          @click="go('/pages/settings/feedback')"
+        />
+      </view>
+    </view>
+
+    <view class="lock-now-wrap">
+      <t-button theme="danger" block size="large" @click="lockNow">
+        <t-icon name="lock-on" size="36rpx" style="margin-right: 8rpx;" />
+        立即锁定
+      </t-button>
+    </view>
+
+    <biometric-enable-dialog
+      v-model:visible="biometricDialogVisible"
+      @confirm="onBiometricConfirm"
+      @cancel="onBiometricCancel"
+    />
   </view>
 </template>
 
 <style scoped lang="scss">
-.profile { padding: 24rpx; }
-.me { display: flex; align-items: center; gap: 24rpx; padding: 36rpx; margin-bottom: 24rpx; }
-.name { font-size: 36rpx; font-weight: 800; }
-.sub { color: var(--text-2); font-size: 24rpx; margin-top: 6rpx; }
-.card { margin-bottom: 24rpx; }
+.profile {
+  padding: 0 24rpx 40rpx;
+}
+.nav-bar {
+  position: sticky;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 100;
+  background: var(--bg);
+}
+.nav-bar-inner {
+  height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12rpx 0 4rpx;
+}
+.nav-btn {
+  width: 80rpx;
+  height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.nav-title {
+  flex: 1;
+  text-align: center;
+  font-size: 34rpx;
+  font-weight: 600;
+  color: #18191C;
+}
+.group {
+  margin-bottom: 24rpx;
+}
+.group-title {
+  font-size: 26rpx;
+  color: #8a8f99;
+  padding: 16rpx 8rpx 12rpx;
+}
+.card {
+  padding: 8rpx 0;
+}
+.lock-now-wrap {
+  margin-top: 40rpx;
+  padding: 0 8rpx;
+}
+.lock-now-wrap :deep(.t-button) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 </style>

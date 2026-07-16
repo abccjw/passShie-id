@@ -1,3 +1,17 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 /**
  * totp.js — 基于时间的动态口令（RFC 6238，PRD §5.13）
  *  - 纯 JS 实现，使用 @noble/hashes 的 HMAC（SHA1 / SHA256 / SHA512），全平台一致可用：
@@ -88,6 +102,25 @@ export async function generateTotp(secretBase32, opts = {}) {
     (hmacBytes[offset + 3] & 0xff)
   const otp = bin % 10 ** digits
   return otp.toString().padStart(digits, '0')
+}
+
+/**
+ * 构建 otpauth://totp/ URI（供二维码生成 / 扫码导出使用）。
+ * 与 parseOtpauthUri 互为逆操作。
+ * @param {object} p {secret, issuer, label, algorithm='SHA1', digits=6, period=30}
+ * @returns {string} otpauth://totp/ URI
+ */
+export function buildOtpauthUri({ secret, issuer, label, algorithm = 'SHA1', digits = 6, period = 30 }) {
+  const s = String(secret || '').replace(/\s/g, '').toUpperCase()
+  if (!s) return ''
+  const lbl = issuer && label ? `${issuer}:${label}` : (label || issuer || 'Unknown')
+  const params = []
+  params.push('secret=' + encodeURIComponent(s))
+  params.push('algorithm=' + encodeURIComponent(algorithm))
+  params.push('digits=' + encodeURIComponent(digits))
+  params.push('period=' + encodeURIComponent(period))
+  if (issuer) params.push('issuer=' + encodeURIComponent(issuer))
+  return 'otpauth://totp/' + encodeURIComponent(lbl) + '?' + params.join('&')
 }
 
 /** 校验 TOTP，允许 ±window 个时间步滑动窗口（默认 ±1）。 */

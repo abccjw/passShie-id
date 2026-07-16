@@ -1,0 +1,33 @@
+密码管家 (Password Manager)
+Copyright 2026 密码管家 (Password Manager) Contributors
+
+本项目基于 Apache License, Version 2.0 发布。
+
+本软件使用以下第三方开源组件，版权归各自作者所有，许可证如下：
+
+构建与运行依赖（dependencies）：
+- Vue.js (vue)                        MIT License
+- TDesign for uni-app (@tdesign/uniapp)  MIT License
+- @noble/ciphers                     MIT License
+- @noble/hashes                      MIT License
+- sm-crypto                          MIT License
+- qrcode-generator                   MIT License
+
+开发与构建工具（devDependencies）：
+- uni-app (@dcloudio/*)              Apache-2.0 License
+- Vite (vite)                        MIT License
+- Vitest (vitest)                    MIT License
+- Sass (sass)                        MIT License
+- cross-env                         MIT License
+
+数据来源：
+- BIP39 英文词表 (src/core/bip39-words.js)
+  来源：bitcoin/bips master/bip-0039/english.txt，公有领域 (CC0)。
+
+图标资源：
+- TabBar 图标（src/static/tabbar/*）采用 TDesign 官方图标（Tencent/tdesign-icons，
+  MIT License），由其官方 SVG 源（线性描边层）渲染为 48x48 PNG，未选中 #71717a、
+  选中 #0052D9。生成脚本见 scripts/render-tabbar-icons.py。
+- App 启动图标（unpackage/res/icons/*，src/static/logo.png）由项目提供。
+
+本 NOTICE 文件仅用于归属声明，不改变任何组件的原有许可证条款。

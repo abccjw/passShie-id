@@ -1,4 +1,19 @@
 <script setup>
+
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
@@ -66,6 +81,28 @@ function doSetup() {
     })
 }
 
+const weakVisible = ref(false)
+const weakReason = ref('')
+let weakResolve = null
+function askWeakPassword(reason) {
+  return new Promise((resolve) => {
+    weakReason.value = reason
+    weakResolve = resolve
+    weakVisible.value = true
+  })
+}
+function confirmWeak() {
+  weakVisible.value = false
+  const r = weakResolve
+  weakResolve = null
+  if (r) r(true)
+}
+function cancelWeak() {
+  weakVisible.value = false
+  const r = weakResolve
+  weakResolve = null
+  if (r) r(false)
+}
 async function onSubmit() {
   if (!match.value) {
     uni.showToast({ title: '两次输入不一致', icon: 'none' })
@@ -73,17 +110,7 @@ async function onSubmit() {
   }
   const check = validateMasterPassword(pwd.value)
   if (!check.ok) {
-    const confirmed = await new Promise((resolve) => {
-      uni.showModal({
-        title: '主密码强度不足',
-        content:
-          check.reason +
-          '。弱密码会降低保险库安全性，建议增强后继续。是否仍要使用当前密码？',
-        confirmText: '仍要使用',
-        cancelText: '返回修改',
-        success: (res) => resolve(res.confirm),
-      })
-    })
+    const confirmed = await askWeakPassword(check.reason)
     if (!confirmed) return
   }
   doSetup()
@@ -165,6 +192,16 @@ async function onSubmit() {
 
       <!-- 底部提示 -->
       <view class="hint">主密码遗忘后不可找回，请妥善保存加密导出或恢复短语</view>
+    <t-dialog
+      :visible="weakVisible"
+      title="主密码强度不足"
+      :content="weakReason + '。弱密码会降低保险库安全性，建议增强后继续。是否仍要使用当前密码？'"
+      confirm-btn="仍要使用"
+      cancel-btn="返回修改"
+      @confirm="confirmWeak"
+      @cancel="cancelWeak"
+      @close="cancelWeak"
+    />
     </view>
   </view>
 </template>

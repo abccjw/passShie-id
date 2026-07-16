@@ -1,3 +1,17 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 /**
  * passwordGenerator.js — 密码学安全随机密码生成器（PRD §5.7）
  *  - 使用 crypto.getRandomValues（非 Math.random）
@@ -88,3 +102,43 @@ export const GENERATOR_DEFAULTS = {
   symbols: true,
   excludeAmbiguous: false,
 }
+
+const STORAGE_KEY = 'pm_password_generator_settings'
+
+/**
+ * 从本地存储读取已保存的密码生成器配置，未保存则返回默认配置。
+ * @returns {typeof GENERATOR_DEFAULTS}
+ */
+export function getPasswordGeneratorSettings() {
+  try {
+    const raw = uni.getStorageSync(STORAGE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      return { ...GENERATOR_DEFAULTS, ...parsed }
+    }
+  } catch (e) {
+    console.warn('[passwordGenerator] 读取配置失败:', e.message)
+  }
+  return { ...GENERATOR_DEFAULTS }
+}
+
+/**
+ * 保存密码生成器配置到本地存储。
+ * @param {Partial<typeof GENERATOR_DEFAULTS>} settings
+ */
+export function savePasswordGeneratorSettings(settings) {
+  try {
+    uni.setStorageSync(STORAGE_KEY, JSON.stringify(settings))
+  } catch (e) {
+    console.warn('[passwordGenerator] 保存配置失败:', e.message)
+  }
+}
+
+/**
+ * 使用已保存的配置生成密码。
+ * @returns {string}
+ */
+export function generatePasswordWithSettings() {
+  return generatePassword(getPasswordGeneratorSettings())
+}
+

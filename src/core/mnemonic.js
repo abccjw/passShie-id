@@ -1,3 +1,17 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 // BIP39 风格助记词编解码（无外部依赖，标准 2048 英文词表）。
 // 用于「离线恢复短语」（PRD §5.19）：将恢复种子熵编码为人类可读、带校验和的单词序列。
 // SHA-256 经 crypto.sha256（后端无关：WebCrypto 优先，否则 @noble/* 纯 JS 兜底）。

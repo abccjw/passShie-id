@@ -1,4 +1,26 @@
 <script setup>
+
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/**
+ * 保险库主页（受保护页面，onShow 经 requireUnlocked 闸门）
+ *  - 展示全部 account / memo 条目（excludeTypes 排除 totp，TOTP 在独立 tab）。
+ *  - 支持分类筛选、关键词搜索（标题/账号/备注/正文）、长按移入回收站。
+ *  - 列表项快捷「复制账号 / 复制密码」，复制后 30s 自动清空剪贴板。
+ *  - 监听全局 entryUpdated 事件刷新列表（新增/编辑/导入后）。
+ */
 import { ref, watch, computed } from 'vue'
 import { onShow, onLoad, onUnload } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
@@ -118,6 +140,30 @@ function setClipboard(data, title) {
   })
 }
 
+const deleteDialogVisible = ref(false)
+const deleteTarget = ref(null)
+
+function onLongPress(item) {
+  deleteTarget.value = item
+  deleteDialogVisible.value = true
+}
+async function confirmDelete() {
+  if (!deleteTarget.value) return
+  try {
+    await vault.deleteEntry(deleteTarget.value.id)
+    uni.showToast({ title: '已移入回收站', icon: 'success' })
+    deleteDialogVisible.value = false
+    deleteTarget.value = null
+    await refresh()
+  } catch (e) {
+    uni.showToast({ title: e.message, icon: 'none' })
+  }
+}
+function cancelDelete() {
+  deleteDialogVisible.value = false
+  deleteTarget.value = null
+}
+
 onShow(load)
 </script>
 
@@ -181,6 +227,7 @@ onShow(load)
         :key="e.id"
         class="entry-card"
         @click="openEntry(e)"
+        @longpress="onLongPress(e)"
       >
         <view class="entry-icon">{{ e.iconText }}</view>
         <view class="entry-info">
@@ -196,6 +243,17 @@ onShow(load)
         </view>
       </view>
     </scroll-view>
+
+    <t-dialog
+      :visible="deleteDialogVisible"
+      title="删除条目"
+      content="确定要将该条目移入回收站吗？可在回收站恢复。"
+      confirm-btn="删除"
+      cancel-btn="取消"
+      @confirm="confirmDelete"
+      @cancel="cancelDelete"
+      @close="cancelDelete"
+    />
   </view>
 </template>
 

@@ -1,12 +1,15 @@
 {
   "name": "密码管家",
   "appid": "__UNI__9F2E4B7A",
-  "description": "基于 uni-app + TDesign 的账号/密码/备忘录管理 App（本地加密存储 + 零知识同步）",
+  "description": "基于 uni-app + TDesign 的账号/密码/备忘录管理 App（纯本地加密存储，单设备离线）",
   "versionName": "1.0.0",
   "versionCode": "100",
   "transformPx": false,
   "app-plus": {
     "usingComponents": true,
+    "compatible": {
+      "ignoreVersion": true
+    },
     "nvueStyleCompiler": "uni-app",
     "compilerVersion": 3,
     "splashscreen": { "alwaysShowBeforeRender": true, "waiting": true, "autoclose": true },

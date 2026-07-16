@@ -1,4 +1,24 @@
 <script setup>
+
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/**
+ * 锁定与防暴设置页（受保护页面）
+ *  - 调整自动锁定、剪贴板清除时长、暴力破解自擦除策略等安全偏好，写回保险库设置。
+ *  - 提供「密码生成器」入口（/pages/generator/generator?mode=settings）。
+ */
 import { ref, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
@@ -27,6 +47,9 @@ function confirmWipe() {
   wipeConfirm.value = false
   uni.showToast({ title: '已开启擦除策略（不可逆）', icon: 'none' })
 }
+function go(url) {
+  uni.navigateTo({ url })
+}
 </script>
 
 <template>
@@ -41,6 +64,13 @@ function confirmWipe() {
       <t-cell title="失败擦除策略" description="默认关闭" :bordered="false">
         <template #note><t-switch :value="s.wipeEnabled" @change="(c)=>c.value ? askWipe() : update({wipeEnabled:false})" /></template>
       </t-cell>
+      <t-cell
+        title="密码生成器"
+        :left-icon="{ name: 'setting-1', color: '#0052D9', size: '40rpx' }"
+        :arrow="true"
+        :bordered="false"
+        @click="go('/pages/generator/generator?mode=settings')"
+      />
     </view>
 
     <view class="card">
@@ -48,11 +78,19 @@ function confirmWipe() {
       <view class="audit-row">· 解锁尝试（成功 / 失败）</view>
       <view class="audit-row">· 加密导出</view>
       <view class="audit-row">· 修改主密码</view>
-      <view class="audit-row">· 关闭云端同步</view>
       <view class="audit-note">日志仅本地可见，不含明文（PRD §5.21）。</view>
     </view>
 
-    <t-dialog :visible="wipeConfirm" title="开启擦除策略？" content="连续失败达到阈值后将擦除本地保险库，此操作不可逆。确定开启？" @confirm="confirmWipe" @close="wipeConfirm=false" />
+    <t-dialog
+      :visible="wipeConfirm"
+      title="开启擦除策略？"
+      content="连续失败达到阈值后将擦除本地保险库，此操作不可逆。确定开启？"
+      confirm-btn="确定开启"
+      cancel-btn="取消"
+      @confirm="confirmWipe"
+      @cancel="wipeConfirm = false"
+      @close="wipeConfirm = false"
+    />
   </view>
 </template>
 

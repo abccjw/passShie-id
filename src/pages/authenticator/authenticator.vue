@@ -1,14 +1,36 @@
 <script setup>
+
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/**
+ * 动态验证码（TOTP）列表页
+ *  - 列出全部 type==='totp' 的条目，按 id 取回完整字段（secret/algorithm/digits/period）驱动 totp-item 实时滚动。
+ *  - 右滑条目（t-swipe-cell）显示「编辑」，跳转 entry/edit 编辑页（buildEditUrl 透传参数，避免二次查询）。
+ *  - 新增方式：扫描二维码（otpauth:// 由 parseOtpauthUri 解析）或手动输入密钥。
+ *  - 自定义导航栏，需适配状态栏高度/颜色。
+ */
 import { ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onShow, onLoad } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
 import { requireUnlocked } from '@/utils/guard.js'
-import { parseOtpauthUri } from '@/core/totp.js'
-import TotpCode from '@/components/totp-code.vue'
-import { goDetail } from '@/utils/nav.js'
+import { parseOtpauthUri, buildOtpauthUri } from '@/core/totp.js'
+import TotpItem from '@/components/totp-item.vue'
 
 const items = ref([])
 const loading = ref(false)
+const statusBarHeight = ref(0)
 
 async function load() {
   if (!requireUnlocked()) return
@@ -36,19 +58,6 @@ async function load() {
   }
 }
 
-function displayTitle(it) {
-  return it.issuer || it.label || it.title || '动态验证码'
-}
-function displaySub(it) {
-  if (it.label && it.issuer && it.label !== it.issuer) return it.label
-  if (it.label && !it.issuer) return ''
-  return ''
-}
-
-function openDetail(it) {
-  goDetail(it.id)
-}
-
 function buildEditUrl(p) {
   const params = ['type=totp']
   if (p.secret) params.push('secret=' + encodeURIComponent(p.secret))
@@ -63,7 +72,6 @@ function buildEditUrl(p) {
 }
 
 function scan() {
-  // uni.scanCode 在 App / 小程序调用原生相机；H5（尤其桌面）可能不可用，已做失败兜底
   uni.scanCode({
     success: (res) => {
       const raw = (res && res.result) || ''
@@ -71,7 +79,6 @@ function scan() {
       if (parsed) {
         uni.navigateTo({ url: buildEditUrl(parsed) })
       } else if (raw.trim()) {
-        // 非 otpauth URI：当作纯 base32 密钥处理
         uni.navigateTo({ url: buildEditUrl({ secret: raw.trim(), issuer: '', label: '', algorithm: 'SHA1', digits: 6, period: 30 }) })
       } else {
         uni.showToast({ title: '未能识别二维码内容', icon: 'none' })
@@ -87,54 +94,123 @@ function manualAdd() {
   uni.navigateTo({ url: '/pages/entry/edit?type=totp' })
 }
 
+function addAccount() {
+  uni.showActionSheet({
+    itemList: ['扫描二维码', '手动输入密钥'],
+    success: (res) => {
+      if (res.tapIndex === 0) scan()
+      else manualAdd()
+    },
+  })
+}
+
+function goBack() {
+  uni.navigateBack()
+}
+
+onLoad(() => {
+  const sys = uni.getSystemInfoSync()
+  statusBarHeight.value = sys.statusBarHeight || 0
+  // #ifdef APP-PLUS
+  plus.navigator.setStatusBarBackground('#FFFFFF')
+  plus.navigator.setStatusBarStyle('dark')
+  // #endif
+})
 onShow(load)
 </script>
 
 <template>
   <view class="page-bg auth">
-    <view class="topbar">
-      <view class="t-title">身份验证器</view>
-      <t-icon name="browse" size="40rpx" color="var(--brand)" @click="scan" />
+    <view class="nav-bar" :style="{ paddingTop: statusBarHeight + 'px' }">
+      <view class="nav-bar-inner">
+        <view class="nav-btn" @click="goBack">
+          <t-icon name="chevron-left" size="44rpx" color="#18191C" />
+        </view>
+        <view class="nav-title">动态验证码</view>
+        <view class="nav-btn" @click="addAccount">
+          <t-icon name="add" size="44rpx" color="#0052D9" />
+        </view>
+      </view>
     </view>
 
+    <view class="subtitle">实时动态验证码，每 30 秒自动刷新</view>
+
     <view class="card list">
-      <view class="item" v-for="it in items" :key="it.id" @click="openDetail(it)">
-        <view class="item-head">
-          <view class="it-title">{{ displayTitle(it) }}</view>
-          <t-icon name="chevron-right" size="32rpx" color="var(--text-3)" />
-        </view>
-        <view class="it-sub" v-if="displaySub(it)">{{ displaySub(it) }}</view>
-        <totp-code
+      <t-swipe-cell
+        v-for="it in items"
+        :key="it.id"
+        :right="[
+          { text: '编辑', icon: 'edit-1', style: 'background-color: #0052D9; color: #fff; height: 100%; display: flex; align-items: center; justify-content: center; width: 140rpx;', onClick: () => uni.navigateTo({ url: buildEditUrl(it) }) }
+        ]"
+      >
+        <totp-item
+          :issuer="it.issuer"
+          :label="it.label"
           :secret="it.secret"
           :algorithm="it.algorithm"
           :digits="it.digits"
           :period="it.period"
         />
-      </view>
+      </t-swipe-cell>
 
-      <t-empty
-        v-if="!loading && items.length === 0"
-        icon="browse"
-        description="还没有动态验证码。点击「扫描二维码」添加 Google Authenticator 风格的验证码。"
-      />
+      <view class="empty" v-if="!loading && items.length === 0">
+        <t-empty icon="browse" description="还没有动态验证码" />
+      </view>
     </view>
 
-    <view class="actions">
-      <t-button theme="primary" size="large" block icon="browse" @click="scan">扫描二维码</t-button>
-      <t-button theme="default" size="large" block @click="manualAdd">手动输入密钥</t-button>
+    <view class="add-link" @click="addAccount">
+      <t-icon name="add" size="32rpx" color="#0052D9" />
+      <text>添加验证器账号</text>
     </view>
   </view>
 </template>
 
 <style scoped lang="scss">
-.auth { padding: 24rpx; padding-bottom: 200rpx; }
-.topbar { display: flex; align-items: center; justify-content: space-between; padding: 12rpx 12rpx 24rpx; }
-.t-title { font-size: 44rpx; font-weight: 800; }
-.list { margin-top: 8rpx; padding: 8rpx 0; }
-.item { padding: 24rpx; border-bottom: 1rpx solid var(--border); display: flex; flex-direction: column; gap: 16rpx; }
-.item:last-child { border-bottom: none; }
-.item-head { display: flex; align-items: center; justify-content: space-between; }
-.it-title { font-size: 30rpx; font-weight: 700; color: var(--text); }
-.it-sub { font-size: 22rpx; color: var(--text-3); }
-.actions { display: flex; flex-direction: column; gap: 20rpx; margin-top: 28rpx; }
+.auth { min-height: 100vh; background: #FFFFFF; padding: 0 24rpx 200rpx; box-sizing: border-box; }
+.nav-bar { position: sticky; top: 0; left: 0; right: 0; z-index: 100; background: #FFFFFF; }
+.nav-bar-inner {
+  height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12rpx 0 4rpx;
+}
+.nav-btn {
+  width: 80rpx;
+  height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.nav-title {
+  flex: 1;
+  text-align: center;
+  font-size: 34rpx;
+  font-weight: 600;
+  color: #18191C;
+  padding: 0 20rpx;
+}
+.subtitle {
+  font-size: 24rpx;
+  color: #999999;
+  margin-top: 8rpx;
+  margin-bottom: 16rpx;
+}
+.card {
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+}
+.list { padding: 0 24rpx; }
+.empty { padding: 80rpx 0; }
+.add-link {
+  margin-top: 32rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  color: #0052D9;
+  font-size: 28rpx;
+  font-weight: 600;
+}
 </style>

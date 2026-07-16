@@ -1,3 +1,17 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 /**
  * biometric.js — 生物识别启用/禁用辅助
  *
@@ -7,28 +21,16 @@
 
 import { vault } from '@/services/appVault.js'
 
-export async function enableBiometric() {
-  console.log('[biometric] enableBiometric => 开始，弹出主密码验证')
-  const r = await new Promise((resolve) => {
-    uni.showModal({
-      title: '开启生物识别',
-      content: '请输入主密码以绑定生物识别',
-      editable: true,
-      placeholderText: '主密码',
-      success: (res) => resolve(res.confirm ? res.content : null),
-      fail: () => resolve(null),
-    })
-  })
-  if (!r) {
-    console.log('[biometric] enableBiometric => 用户取消')
-    uni.showToast({ title: '已取消', icon: 'none' })
+export async function enableBiometric(password) {
+  if (!password) {
+    console.log('[biometric] enableBiometric => 未提供主密码')
     return { ok: false }
   }
-  console.log('[biometric] enableBiometric => 用户输入密码，长度:', r.length, '开始验证')
+  console.log('[biometric] enableBiometric => 开始验证，密码长度:', password.length)
   try {
-    await vault.unlock(r)
+    await vault.unlock(password)
     // 验证通过，保存密码用于后续生物识别解锁（当前为明文占位，生产需接原生 KeyStore）
-    uni.setStorageSync('pm_biometric_encrypted', r)
+    uni.setStorageSync('pm_biometric_encrypted', password)
     await vault.updateSettings({ biometricEnabled: true })
     console.log('[biometric] enableBiometric => 成功，pm_biometric_encrypted 已写入')
     uni.showToast({ title: '已开启生物识别', icon: 'success' })

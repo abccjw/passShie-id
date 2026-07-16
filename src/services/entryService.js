@@ -1,3 +1,17 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 /**
  * entryService.js — 保险库业务服务（PRD §5 全部功能的数据层）
  *  - 条目增删改查、软删除/回收站恢复/彻底清除
@@ -14,6 +28,7 @@ import { evaluatePassword } from '../core/strengthChecker.js'
 import { findDuplicatePasswords } from '../core/duplicateDetector.js'
 import { entropyToMnemonic, mnemonicToEntropy } from '../core/mnemonic.js'
 import { mergeEntries } from '../core/versionResolver.js'
+import { addAuditLog, AuditTypes } from './auditLog.js'
 
 const KEYS = {
   AUTH: 'vault.auth',
@@ -21,7 +36,6 @@ const KEYS = {
   CATEGORIES: 'vault.categories',
   TAGS: 'vault.tags',
   SETTINGS: 'vault.settings',
-  SYNC_META: 'vault.syncMeta',
 }
 
 const UNCATEGORIZED_ID = 'uncategorized'
@@ -57,7 +71,6 @@ function defaultSettings() {
     wipeThreshold: 10,
     theme: 'light',
     biometricEnabled: false,
-    cloudSyncEnabled: false,
     totpUnlockEnabled: false,
     totpLoginEnabled: false,
   }
@@ -173,7 +186,6 @@ export class VaultService {
     await this.store.set(KEYS.CATEGORIES, [{ id: UNCATEGORIZED_ID, name: '未分类', system: true }])
     await this.store.set(KEYS.TAGS, [])
     await this.store.set(KEYS.SETTINGS, defaultSettings())
-    await this.store.set(KEYS.SYNC_META, { lastSyncAt: null, lastSyncVersion: 0 })
     this.session = { vekMaterial, kek, deviceId, deviceName }
     return { ok: true, deviceId, deviceName }
   }
@@ -212,6 +224,7 @@ export class VaultService {
         auth.lockUntil = now + LOCKOUT_BASE_MS * Math.pow(2, over)
       }
       await this.store.set(KEYS.AUTH, auth)
+      addAuditLog(AuditTypes.VAULT_UNLOCK_FAILED, 'failure')
       const err = isArgon2
         ? '旧版 Argon2id 保险库无法稳定解锁，请点击「重置保险库」清除后重新设置'
         : '主密码错误'
@@ -241,10 +254,63 @@ export class VaultService {
     auth.failedAttempts = 0
     auth.lockUntil = 0
     await this.store.set(KEYS.AUTH, auth)
+    addAuditLog(AuditTypes.VAULT_UNLOCK, 'success')
     return { ok: true, deviceId: auth.deviceId, deviceName: auth.deviceName }
   }
 
-  /** 获取内存中的 SM2 私钥（十六进制），用于零知识云同步信封解密。未解锁返回 null。 */
+  /** 修改主密码：验证旧密码后重封装 VEK，更新 auth。 */
+  async changeMasterPassword(oldPassword, newPassword) {
+    const auth = await this.store.get(KEYS.AUTH)
+    if (!auth) throw new Error('保险库未初始化')
+    const { vekMaterial } = this._requireSession()
+    const salt = crypto.b64ToBytes(auth.salt)
+    let kdf = auth.kdf || getDefaultKdfOptions()
+    if (typeof kdf.iterations === 'string') {
+      kdf.iterations = parseInt(kdf.iterations, 10) || PBKDF2_DEFAULT_ITER_FALLBACK
+    }
+    console.log('[vault] changeMasterPassword => 验证旧密码, kdf:', kdf.kdf)
+    const { kek: oldKek, ok } = await crypto.verifyMasterPasswordAndDerive(oldPassword, salt, auth.verifier, kdf)
+    if (!ok) throw new Error('旧主密码错误')
+    console.log('[vault] changeMasterPassword => 旧密码验证通过，重新派生 KEK')
+    const newKdf = crypto.selectKdfParams()
+    const newSalt = crypto.randomBytes(16)
+    const newKek = await crypto.deriveKek(newPassword, newSalt, newKdf)
+    const newVerifier = crypto.verifierFromKek(newKek)
+    const newWrappedVEK = await crypto.wrapVek(vekMaterial, newKek)
+    auth.salt = crypto.bytesToB64(newSalt)
+    auth.verifier = newVerifier
+    auth.kdf = newKdf
+    auth.wrappedVEK = newWrappedVEK
+    auth.failedAttempts = 0
+    auth.lockUntil = 0
+    await this.store.set(KEYS.AUTH, auth)
+    // 若已开启生物识别，同步更新存储的明文主密码，避免解锁失效
+    if (uni.getStorageSync('pm_biometric_encrypted')) {
+      uni.setStorageSync('pm_biometric_encrypted', newPassword)
+      console.log('[vault] changeMasterPassword => 已同步更新生物识别凭据')
+    }
+    this.session.kek = newKek
+    console.log('[vault] changeMasterPassword => 完成')
+    addAuditLog(AuditTypes.CHANGE_MASTER_PASSWORD, 'success')
+    return { ok: true }
+  }
+
+  /**
+   * 仅校验主密码是否正确，不修改 auth、不写入解锁日志、不影响失败计数。
+   * 用于「清空审计日志」等需要二次确认主密码的场景（避免误清）。
+   */
+  async verifyPassword(password) {
+    const auth = await this.store.get(KEYS.AUTH)
+    if (!auth) throw new Error('保险库未初始化')
+    const salt = crypto.b64ToBytes(auth.salt)
+    let kdf = auth.kdf || getDefaultKdfOptions()
+    if (typeof kdf.iterations === 'string') {
+      kdf.iterations = parseInt(kdf.iterations, 10) || PBKDF2_DEFAULT_ITER_FALLBACK
+    }
+    return crypto.verifyMasterPassword(password, salt, auth.verifier, kdf)
+  }
+
+  /** 获取内存中的 SM2 私钥（十六进制）。保留的信封加密能力（当前无云同步功能，仅测试覆盖）。未解锁返回 null。 */
   getSm2PrivateKeyHex() {
     return this.session ? this.session.sm2PrivateKeyHex || null : null
   }
@@ -299,6 +365,17 @@ export class VaultService {
   lock() {
     console.log('[vault] lock => 清空内存会话 (VEK/KEK)')
     this.session = null
+  }
+
+  /**
+   * 手动「立即锁定」时设置：本次进入锁屏页不自动弹出生物识别，直接展示密码解锁界面。
+   * 由 lock 页 onShow 读取后清除，避免影响后续正常的生物识别自动解锁。
+   */
+  suppressBiometricOnce = false
+
+  lockAndStayOnPassword() {
+    this.lock()
+    this.suppressBiometricOnce = true
   }
 
   isUnlocked() {
@@ -844,10 +921,122 @@ export class VaultService {
     return { ok: true, imported: importedEntries.length, merged: finalEntries.length, autoResolved }
   }
 
+  /**
+   * 导出账号与备忘录为明文 JSON（不含 TOTP；便于用户阅读 / 跨设备迁移）。
+   * 仅导出未删除的 account / memo 条目，分类与标签以名称形式附带。
+   */
+  async exportPlainEntries() {
+    const s = this._requireSession()
+    const entries = await this._readEntries()
+    const cats = await this._readCategories()
+    const tags = await this._readTags()
+    const out = []
+    for (const rec of entries) {
+      if (rec.deletedAt) continue
+      if (rec.type !== 'account' && rec.type !== 'memo') continue
+      let plain
+      try {
+        plain = await crypto.decryptEntry(rec.encryptedPayload, s.vekMaterial)
+      } catch (e) {
+        console.warn('[vault] 明文导出：条目解密失败，跳过', rec.id)
+        continue
+      }
+      const cat = cats.find((c) => c.id === rec.categoryId)
+      out.push({
+        type: rec.type,
+        title: plain.title || '',
+        favorite: !!rec.favorite,
+        categoryName: cat ? cat.name : '未分类',
+        tagNames: rec.tagIds.map((id) => (tags.find((t) => t.id === id) || {}).name).filter(Boolean),
+        account: plain.account || '',
+        password: plain.password || '',
+        url: plain.url || '',
+        note: plain.note || '',
+        body: plain.body || '',
+      })
+    }
+    return {
+      app: 'password-manager',
+      schema: 'account-memo-plain',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      count: out.length,
+      entries: out,
+    }
+  }
+
+  /**
+   * 导入明文 JSON（账号与备忘录）。按 (type + 标题 + 账号) 去重：
+   * 已存在则更新，否则新增；自动创建缺失的分类 / 标签。
+   * @param {object} data 由 exportPlainEntries 产出的 JSON 对象或含 entries 数组的对象
+   * @returns {Promise<{ok:boolean,added:number,updated:number,skipped:number,total:number}>}
+   */
+  async importPlainEntries(data) {
+    if (!data || !Array.isArray(data.entries)) {
+      throw new Error('文件格式不正确：缺少 entries 数组')
+    }
+    const list = data.entries.filter((e) => e && (e.type === 'account' || e.type === 'memo'))
+    if (!list.length) throw new Error('文件中没有可导入的账号或备忘录')
+
+    const s = this._requireSession()
+    const localEntries = await this._readEntries()
+
+    // 构建本地去重索引（解密后按 type+title+account）
+    const localMap = new Map()
+    for (const rec of localEntries) {
+      if (rec.deletedAt) continue
+      let plain
+      try {
+        plain = await crypto.decryptEntry(rec.encryptedPayload, s.vekMaterial)
+      } catch (e) {
+        continue
+      }
+      const k = `${rec.type}::${plain.title || ''}::${rec.type === 'account' ? plain.account || '' : ''}`
+      if (!localMap.has(k)) localMap.set(k, rec.id)
+    }
+
+    let added = 0
+    let updated = 0
+    let skipped = 0
+    for (const item of list) {
+      const input = {
+        type: item.type,
+        title: item.title || '',
+        account: item.account || '',
+        password: item.password || '',
+        url: item.url || '',
+        note: item.note || '',
+        body: item.body || '',
+        favorite: !!item.favorite,
+        categoryName: item.categoryName || '未分类',
+        tagNames: Array.isArray(item.tagNames) ? item.tagNames : [],
+      }
+      const k = `${item.type}::${input.title}::${item.type === 'account' ? input.account : ''}`
+      const existingId = localMap.get(k)
+      try {
+        if (existingId) {
+          await this.updateEntry(existingId, input)
+          updated++
+        } else {
+          await this.addEntry(input)
+          added++
+        }
+      } catch (e) {
+        console.warn('[vault] 明文导入：单条失败，跳过', item.title, e.message)
+        skipped++
+      }
+    }
+    return { ok: true, added, updated, skipped, total: list.length }
+  }
+
   /* -------------------------------- 设置 ---------------------------------- */
 
   async getSettings() {
     return (await this.store.get(KEYS.SETTINGS)) || defaultSettings()
+  }
+  /** 同步读取设置（供路由闸门 / 解锁页在 onShow 中同步分支使用）。 */
+  getSettingsSync() {
+    return (this.store.getSync && this.store.getSync(KEYS.SETTINGS)) || defaultSettings()
   }
   async updateSettings(patch) {
     const cur = await this.getSettings()

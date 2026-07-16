@@ -1,5 +1,20 @@
 <script setup>
-import { ref } from 'vue'
+
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { ref, computed, onUnmounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
 
@@ -7,32 +22,64 @@ const pwd = ref('')
 const showPwd = ref(false)
 const error = ref('')
 const biometricAvailable = ref(false)
+const supportMode = ref([])
 
-// 检查设备是否支持生物识别
-function checkBiometric() {
+// 检查设备是否支持生物识别；若用户已开启生物识别，则在进入时自动弹出识别
+// suppressAuto=true（手动「立即锁定」）时只展示按钮、不自动弹出识别
+function checkBiometric(suppressAuto = false) {
   // #ifdef APP-PLUS
   try {
     if (uni.checkIsSupportSoterAuthentication) {
       uni.checkIsSupportSoterAuthentication({
         success(res) {
           biometricAvailable.value = !!(res.supportMode && res.supportMode.length > 0)
+          supportMode.value = res.supportMode || []
+          // 已开启生物识别：进入默认先让用户输入生物特征；取消则由密码输入框兜底
+          // 手动「立即锁定」场景不自动弹出，但下方按钮仍可用，供用户手动触发
+          if (biometricAvailable.value && isBiometricEnabled() && !suppressAuto) {
+            useBiometric()
+          }
         },
         fail() {
           biometricAvailable.value = false
+          supportMode.value = []
         },
       })
     }
   } catch (e) {
     biometricAvailable.value = false
+    supportMode.value = []
   }
   // #endif
 }
 
+// 是否已开启生物识别（设置开关 + 本地凭据均已就绪）
+function isBiometricEnabled() {
+  // #ifdef APP-PLUS
+  try {
+    const settings = vault.getSettingsSync()
+    const enabled = !!(settings && settings.biometricEnabled)
+    const hasCred = !!uni.getStorageSync('pm_biometric_encrypted')
+    return enabled && hasCred
+  } catch (e) {
+    return false
+  }
+  // #endif
+  // #ifndef APP-PLUS
+  return false
+  // #endif
+}
+
 onShow(() => {
-  checkBiometric()
   pwd.value = ''
   showPwd.value = false
   error.value = ''
+  // 手动「立即锁定」场景：本次不自动弹生物识别，但生物识别按钮仍展示，供用户手动触发
+  const suppressAuto = vault.suppressBiometricOnce
+  if (suppressAuto) {
+    vault.suppressBiometricOnce = false
+  }
+  checkBiometric(suppressAuto)
 })
 
 async function unlock() {
@@ -52,30 +99,54 @@ async function unlock() {
   }
 }
 
-function resetVault() {
-  uni.showModal({
-    title: '重置保险库',
-    content: '将清除所有本地数据并重新设置主密码。此操作不可恢复，确定继续？',
-    confirmText: '重置',
-    confirmColor: '#dc2626',
-    success: (res) => {
-      if (res.confirm) {
-        try {
-          uni.removeStorageSync('pm_vault.auth')
-          uni.removeStorageSync('pm_vault.entries')
-          uni.removeStorageSync('pm_vault.categories')
-          uni.removeStorageSync('pm_vault.tags')
-          uni.removeStorageSync('pm_vault.settings')
-          uni.removeStorageSync('pm_vault.syncMeta')
-          uni.removeStorageSync('pm_biometric_encrypted')
-        } catch (e) {
-          // 忽略
-        }
-        uni.reLaunch({ url: '/pages/setup/setup' })
-      }
-    },
-  })
+const resetVisible = ref(false)
+const resetCountdown = ref(10)
+let resetTimer = null
+
+function clearResetTimer() {
+  if (resetTimer) {
+    clearInterval(resetTimer)
+    resetTimer = null
+  }
 }
+
+function askReset() {
+  resetVisible.value = true
+  clearResetTimer()
+  resetCountdown.value = 10
+  resetTimer = setInterval(() => {
+    resetCountdown.value -= 1
+    if (resetCountdown.value <= 0) {
+      clearResetTimer()
+    }
+  }, 1000)
+}
+
+const resetConfirmDisabled = computed(() => resetCountdown.value > 0)
+
+function confirmReset() {
+  if (resetConfirmDisabled.value) return
+  clearResetTimer()
+  resetVisible.value = false
+  try {
+    uni.removeStorageSync('pm_vault.auth')
+    uni.removeStorageSync('pm_vault.entries')
+    uni.removeStorageSync('pm_vault.categories')
+    uni.removeStorageSync('pm_vault.tags')
+    uni.removeStorageSync('pm_vault.settings')
+    uni.removeStorageSync('pm_biometric_encrypted')
+  } catch (e) {
+    // 忽略
+  }
+  uni.reLaunch({ url: '/pages/setup/setup' })
+}
+function closeReset() {
+  clearResetTimer()
+  resetVisible.value = false
+}
+
+onUnmounted(clearResetTimer)
+
 
 function useBiometric() {
   // #ifdef APP-PLUS
@@ -83,10 +154,12 @@ function useBiometric() {
     uni.showToast({ title: '当前设备不支持生物识别', icon: 'none' })
     return
   }
+  // 优先使用设备实际支持的识别方式（指纹 / 面容），未探测到则回退指纹
+  const modes = supportMode.value && supportMode.value.length ? supportMode.value : ['fingerPrint']
   uni.startSoterAuthentication({
-    requestAuthModes: ['fingerPrint'],
+    requestAuthModes: modes,
     challenge: String(Date.now()),
-    authContent: '使用指纹解锁保险库',
+    authContent: '使用生物识别解锁保险库',
     success(soterRes) {
       if (soterRes.errCode === 0) {
         tryBiometricUnlock()
@@ -95,7 +168,7 @@ function useBiometric() {
       }
     },
     fail() {
-      // 用户取消或验证失败，静默处理
+      // 用户取消或验证失败：静默处理，页面已显示密码输入框作为兜底
     },
   })
   // #endif
@@ -159,14 +232,39 @@ async function tryBiometricUnlock() {
       <!-- 解锁按钮 -->
       <button class="unlock-btn" @click="unlock">解锁</button>
 
+      <!-- 生物识别解锁按钮（与解锁按钮同款，放在其下方） -->
+      <t-button
+        v-if="biometricAvailable"
+        theme="default"
+        block
+        size="large"
+        class="biometric-btn"
+        @click="useBiometric"
+      >
+        <t-icon name="fingerprint" size="36rpx" style="margin-right: 8rpx;" />
+        使用生物识别
+      </t-button>
+
       <!-- 辅助操作 -->
       <view class="actions">
-        <text v-if="biometricAvailable" class="action-text" @click="useBiometric">使用生物识别</text>
-        <text class="action-text reset" @click="resetVault">重置保险库</text>
+        <text class="action-text reset" @click="askReset">重置保险库</text>
       </view>
 
       <!-- 底部提示 -->
       <view class="hint">主密码遗忘后不可找回，请妥善保存加密导出或恢复短语</view>
+
+      <t-dialog
+        :visible="resetVisible"
+        title="重置保险库"
+        content="将清除所有本地数据并重新设置主密码。此操作不可恢复，确定继续？"
+        :confirm-btn="resetConfirmDisabled
+          ? { content: `请阅读 (${resetCountdown}s)`, theme: 'danger', disabled: true }
+          : { content: '重置', theme: 'danger' }"
+        cancel-btn="取消"
+        @confirm="confirmReset"
+        @cancel="closeReset"
+        @close="closeReset"
+      />
     </view>
   </view>
 </template>
@@ -281,6 +379,24 @@ async function tryBiometricUnlock() {
 }
 .unlock-btn[disabled] {
   opacity: 0.6;
+}
+
+.biometric-btn {
+  width: 100%;
+  margin-top: 24rpx;
+  height: 96rpx;
+  border-radius: 16rpx;
+}
+.biometric-btn :deep(.t-button) {
+  height: 96rpx;
+  border-radius: 16rpx;
+  font-size: 32rpx;
+  font-weight: 600;
+}
+.biometric-btn :deep(.t-button__text) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .actions {
