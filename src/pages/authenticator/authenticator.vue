@@ -104,8 +104,13 @@ function addAccount() {
   })
 }
 
-function goBack() {
-  uni.navigateBack()
+function onSwipeAction(action, source) {
+  // t-swipe-cell 的 @click 事件仅在点击左右操作按钮时触发（不会冒泡到主内容区）
+  // action 对象来自 :right 数组；source 为 'left' 或 'right'
+  if (source !== 'right' || action.text !== '编辑') return
+  const item = action._item
+  if (!item) return
+  uni.navigateTo({ url: buildEditUrl(item) })
 }
 
 onLoad(() => {
@@ -140,8 +145,9 @@ onShow(load)
         v-for="it in items"
         :key="it.id"
         :right="[
-          { text: '编辑', icon: 'edit-1', style: 'background-color: #0052D9; color: #fff; height: 100%; display: flex; align-items: center; justify-content: center; width: 140rpx;', onClick: () => uni.navigateTo({ url: buildEditUrl(it) }) }
+          { text: '编辑', icon: 'edit-1', style: 'background-color: #0052D9; color: #fff; height: 100%; display: flex; align-items: center; justify-content: center; width: 140rpx;', _item: it }
         ]"
+        @click="onSwipeAction"
       >
         <totp-item
           :issuer="it.issuer"
