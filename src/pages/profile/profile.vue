@@ -22,7 +22,7 @@
 import { ref, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
-import { requireUnlocked } from '@/utils/guard.js'
+import { requireUnlocked, relaunchToLock } from '@/utils/guard.js'
 import { enableBiometric, disableBiometric } from '@/utils/biometric.js'
 import BiometricEnableDialog from '@/components/biometric-enable-dialog.vue'
 
@@ -69,7 +69,7 @@ function onBiometricCancel() {
 
 function lockNow() {
   vault.lockAndStayOnPassword()
-  uni.reLaunch({ url: '/pages/lock/lock' })
+  relaunchToLock()
 }
 </script>
 
@@ -100,7 +100,9 @@ function lockNow() {
             />
           </template>
         </t-cell>
+        <!-- 二次认证 (2FA) 暂时隐藏（功能保留，需要时去掉 v-if 即可） -->
         <t-cell
+          v-if="false"
           title="二次认证 (2FA)"
           :left-icon="{ name: 'secured', color: '#0052D9', size: '40rpx' }"
           :arrow="true"

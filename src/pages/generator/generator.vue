@@ -27,6 +27,7 @@ import {
   savePasswordGeneratorSettings,
 } from '@/core/passwordGenerator.js'
 import { evaluatePassword } from '@/core/strengthChecker.js'
+import { setClipboardWithAutoClear } from '@/core/clipboard.js'
 
 const settings = ref({
   length: 20,
@@ -82,17 +83,7 @@ function generate() {
 
 function copyPassword() {
   if (!password.value) return
-  uni.setClipboardData({
-    data: password.value,
-    success: () => {
-      setTimeout(() => {
-        try {
-          uni.setClipboardData({ data: '' })
-        } catch (e) {}
-      }, 30000)
-      uni.showToast({ title: '已复制，30s 后清除', icon: 'none' })
-    },
-  })
+  setClipboardWithAutoClear(password.value, '已复制')
 }
 
 function usePassword() {

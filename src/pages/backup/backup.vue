@@ -137,11 +137,18 @@ async function importPlain() {
   importing.value = true
   try {
     const { content } = await importTextFile()
+    let normalized = String(content || '').trim()
+    // 去除 UTF-8 BOM（部分系统 TXT 编辑器会带）
+    if (normalized.charCodeAt(0) === 0xFEFF) {
+      normalized = normalized.slice(1)
+    }
     let data
     try {
-      data = JSON.parse(content)
+      data = JSON.parse(normalized)
     } catch (e) {
-      throw new Error('文件不是有效的 JSON')
+      const preview = normalized.length > 100 ? normalized.slice(0, 100) + '…' : normalized
+      console.error('[backup] JSON.parse 失败，原始内容前 100 字符:', preview, e)
+      throw new Error('文件不是有效的 JSON：' + preview)
     }
     if (data.schema !== 'account-memo-plain') {
       throw new Error('不是本应用导出的密码/备忘录文件')
@@ -168,17 +175,20 @@ function formatDate(d) {
 
 <template>
   <view class="page-bg backup">
-    <view class="forced" v-if="forced">
+    <!-- 强制备份引导（引用已隐藏功能，一并隐藏；功能保留，去掉 v-if 恢复） -->
+    <view class="forced" v-if="false">
       🔒 强制备份引导：首次设置主密码后须完成「加密导出」或「离线恢复短语」至少一种，方可安全使用。主密码与备份皆失将真正不可恢复。
     </view>
 
-    <view class="card block">
+    <!-- 加密导出（.enc）已隐藏（功能保留，去掉 v-if 恢复） -->
+    <view class="card block" v-if="false">
       <view class="b-title">加密导出（.enc）</view>
       <view class="b-desc">以 VEK 封装导出完整保险库，需主密码方可解密恢复。建议离线妥善保管。</view>
       <t-button theme="primary" size="large" block :loading="exporting" @click="askExport">导出加密文件</t-button>
     </view>
 
-    <view class="card block">
+    <!-- 离线恢复短语（BIP39 助记词）已隐藏（功能保留，去掉 v-if 恢复） -->
+    <view class="card block" v-if="false">
       <view class="b-title">离线恢复短语（BIP39 助记词）</view>
       <view class="b-desc">24 个英文单词，可在新设备/忘记主密码时直接重建保险库。切勿截图、勿存云端。</view>
       <t-button theme="default" size="large" block @click="showRecovery">查看恢复短语</t-button>

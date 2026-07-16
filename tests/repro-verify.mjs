@@ -1,3 +1,17 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 // 强制走 App（noble）路径，复刻 setup -> unlock 流程，验证 verifier 是否一致。
 // 做法：删除 globalThis.crypto.subtle，使 hasWebCrypto() 返回 false，
 // 从而 deriveKek 落入 noble PBKDF2 分支（与 App 运行时一致）。

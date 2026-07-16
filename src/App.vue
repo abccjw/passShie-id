@@ -17,6 +17,43 @@
 // 应用级生命周期：此处仅做轻量初始化与后台自动锁定。
 // 路由闸门（初始化向导 / 解锁）由各页面 onShow 统一裁决（见 vault / lock / setup 页）。
 import { vault } from '@/services/appVault.js'
+import { relaunchToLock } from '@/utils/guard.js'
+
+// 后台自动锁定：退到后台超过该时长（毫秒）才清空内存会话（VEK/KEK）；
+// 期间若提前返回前台则取消锁定，避免「短暂切到别的 App 再回来」就要求重新解锁。
+// 注意：文件选择等外部 Activity 进行中（vault.suppressBackgroundLock=true）时跳过后台锁定，
+// 否则选好文件返回时保险库已被清空、导致文件无法保存进保险箱。
+const BACKGROUND_LOCK_DELAY_MS = 3000
+let backgroundLockTimer = null
+
+// 计划后台自动锁定：已初始化且已解锁、且当前没有外部 Activity（如文件选择器）进行中。
+function scheduleBackgroundLock() {
+  if (backgroundLockTimer) return
+  // 外部 Activity（系统文件选择器等）进行中：跳过后台锁定，确保选完文件回来会话仍在
+  if (vault.suppressBackgroundLock) {
+    console.log('[app] 外部 Activity 进行中，跳过后台自动锁定')
+    return
+  }
+  if (!vault.isInitializedSync() || !vault.isUnlocked()) {
+    console.log('[app] 无需后台锁定（未初始化或未解锁）')
+    return
+  }
+  console.log(`[app] 进入后台，计划 ${BACKGROUND_LOCK_DELAY_MS}ms 后自动锁定`)
+  backgroundLockTimer = setTimeout(() => {
+    backgroundLockTimer = null
+    console.log('[app] 后台超时，执行自动锁定（清空内存会话）')
+    vault.lock()
+  }, BACKGROUND_LOCK_DELAY_MS)
+}
+
+// 取消尚未触发的后台自动锁定（提前返回前台时调用）
+function cancelBackgroundLock() {
+  if (backgroundLockTimer) {
+    clearTimeout(backgroundLockTimer)
+    backgroundLockTimer = null
+    console.log('[app] 取消后台自动锁定（提前返回前台）')
+  }
+}
 
 export default {
   onLaunch() {
@@ -25,33 +62,39 @@ export default {
       uni.setStorageSync('pm_launchTs', Date.now())
     }
     // #ifdef H5
-    // 浏览器环境：标签页隐藏时清空内存会话（返回时由页面级 onShow 闸门重新跳锁屏）。
-    // 仅注册一次，避免重复监听。
+    // 浏览器环境：标签页隐藏时计划后台自动锁定（返回时由页面级 onShow 闸门重新跳锁屏），
+    // 提前切回则取消。仅注册一次，避免重复监听。
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') {
-          console.log('[app] visibilitychange hidden => 清空内存会话')
-          vault.lock()
+          console.log('[app] visibilitychange hidden => 计划后台自动锁定')
+          scheduleBackgroundLock()
+        } else {
+          console.log('[app] visibilitychange visible => 取消后台自动锁定')
+          cancelBackgroundLock()
         }
       })
     }
     // #endif
   },
-  // 应用退到后台：立即清空内存中的密钥材料（VEK/KEK），实现「后台自动锁定」。
+  // 应用退到后台：延迟 BACKGROUND_LOCK_DELAY_MS 后清空内存中的密钥材料（VEK/KEK），
+  // 实现「后台自动锁定」；3 秒内返回则取消，不会要求重新解锁。
   // 这样即使 App 进程被系统挂起/回收，内存里也不再残留可解密的主密钥。
   onHide() {
     // #ifdef APP-PLUS
-    console.log('[app] onHide => 应用进入后台，执行自动锁定（清空内存会话）')
-    vault.lock()
+    console.log('[app] onHide => 应用进入后台')
+    scheduleBackgroundLock()
     // #endif
   },
-  // 应用从后台返回前台：已初始化但未解锁时，强制回到锁屏（密码或生物识别解锁）。
+  // 应用从后台返回前台：先取消挂起的后台自动锁定（提前返回无需锁定），
+  // 再判断已初始化但未解锁时强制回到锁屏（密码或生物识别解锁）。
   // 独立于各页面 onShow 闸门，保证任何页面在后台返回时都会先经过解锁。
   onShow() {
     // #ifdef APP-PLUS
+    cancelBackgroundLock()
     if (vault.isInitializedSync() && !vault.isUnlocked()) {
       console.log('[app] onShow => 已锁定，强制回到锁屏')
-      uni.reLaunch({ url: '/pages/lock/lock' })
+      relaunchToLock()
     }
     // #endif
   },

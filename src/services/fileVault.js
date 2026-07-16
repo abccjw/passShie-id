@@ -16,7 +16,7 @@
  * fileVault.js — 文件保险箱服务
  *  - 文件元数据存 `pm_file_vault_meta`（名称、大小、类型、创建时间、加密 nonce）
  *  - 文件密文存 `pm_file_vault_data_<id>`（base64 编码的 AES-GCM 密文）
- *  - 使用当前内存中的 VEK 作为主密钥加密/解密，不上传、不落明文
+ *  - 使用当前内存中的 VEK 的 AES 部分（kAes, 32B）作为主密钥加密/解密，不上传、不落明文
  *
  * 当前实现基于 uni 本地存储，适用于小文件（身份证/护照/txt 等）。后续可迁移为 plus.io 文件系统以支持大文件。
  */
@@ -28,6 +28,7 @@ import {
   randomBytes,
   bytesToB64,
   b64ToBytes,
+  splitVek,
 } from '../core/crypto.js'
 import { pickFileViaSAF } from '../utils/fileIO.js'
 
@@ -57,7 +58,7 @@ function genId() {
 function requireVek() {
   const vek = vault.getVekMaterial()
   if (!vek) throw new Error('保险库未解锁，请先解锁')
-  return vek
+  return splitVek(vek)
 }
 
 export function listFiles() {
@@ -68,10 +69,10 @@ export function listFiles() {
 
 export async function addFile({ name, size, type, base64Content }) {
   if (!name || !base64Content) throw new Error('文件信息不完整')
-  const vek = requireVek()
+  const { kAes } = requireVek()
   const plain = b64ToBytes(base64Content)
   const nonce = randomBytes(12)
-  const cipher = await aesGcmEncrypt(plain, vek, nonce)
+  const cipher = await aesGcmEncrypt(plain, kAes, nonce)
   const id = genId()
   const encryptedB64 = bytesToB64(cipher)
   const nonceB64 = bytesToB64(nonce)
@@ -105,7 +106,7 @@ export async function deleteFile(id) {
 }
 
 export async function getDecryptedBase64(id) {
-  const vek = requireVek()
+  const { kAes } = requireVek()
   const meta = getMeta()
   const record = meta.find((f) => f.id === id)
   if (!record) throw new Error('文件不存在')
@@ -113,7 +114,7 @@ export async function getDecryptedBase64(id) {
   if (!encryptedB64) throw new Error('文件内容缺失')
   const cipher = b64ToBytes(encryptedB64)
   const nonce = b64ToBytes(record.nonce)
-  const plain = await aesGcmDecrypt(cipher, vek, nonce)
+  const plain = await aesGcmDecrypt(cipher, kAes, nonce)
   return bytesToB64(plain)
 }
 

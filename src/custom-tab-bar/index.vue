@@ -15,18 +15,19 @@
  */
 
 /**
- * 自定义 TabBar —— 仅 H5 端生效；App 端由原生 tabBar 接管（见 pages.json 的 tabBar 配置）。
- *  - 四个 tab 的中/高亮图标分别取自 static/tabbar 的 xxx.png 与 xxx-active.png。
- *  - 高亮态采用品牌蓝胶囊（图标+文字横向排列），其余为灰字竖排。
+ * 自定义 TabBar —— 在 pages.json 的 tabBar 设置 "custom": true 后生效（H5 与 App 端均使用它）。
+ *  - 四个 tab 的未选中图标取自 static/tabbar 的 xxx.png（灰）；
+ *    选中图标取自 xxx-active-w.png（白），因为选中胶囊背景为品牌蓝，蓝图标会不可见。
+ *  - 高亮态采用品牌蓝胶囊（白图标+白字横向排列），其余为灰字竖排。
  *  - 通过 getCurrentPages() 比对 route 实时定位当前 tab（uni 自定义 tabBar 不会自动同步选中态）。
  */
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onShow } from 'vue'
 
 const tabs = [
-  { pagePath: '/pages/vault/vault', text: '保险库', icon: '/static/tabbar/vault.png', activeIcon: '/static/tabbar/vault-active.png' },
-  { pagePath: '/pages/authenticator/authenticator', text: 'TOTP', icon: '/static/tabbar/totp.png', activeIcon: '/static/tabbar/totp-active.png' },
-  { pagePath: '/pages/files/files', text: '文件', icon: '/static/tabbar/files.png', activeIcon: '/static/tabbar/files-active.png' },
-  { pagePath: '/pages/profile/profile', text: '我的', icon: '/static/tabbar/profile.png', activeIcon: '/static/tabbar/profile-active.png' },
+  { pagePath: '/pages/vault/vault', text: '保险库', icon: '/static/tabbar/vault.png', activeIcon: '/static/tabbar-active/vault-active-w.png' },
+  { pagePath: '/pages/authenticator/authenticator', text: 'TOTP', icon: '/static/tabbar/totp.png', activeIcon: '/static/tabbar-active/totp-active-w.png' },
+  { pagePath: '/pages/files/files', text: '文件', icon: '/static/tabbar/files.png', activeIcon: '/static/tabbar-active/files-active-w.png' },
+  { pagePath: '/pages/profile/profile', text: '我的', icon: '/static/tabbar/profile.png', activeIcon: '/static/tabbar-active/profile-active-w.png' },
 ]
 
 const selected = ref(0)
@@ -50,6 +51,7 @@ function onSelect(index) {
 }
 
 onMounted(updateSelected)
+onShow(updateSelected)
 </script>
 
 <template>
@@ -64,6 +66,7 @@ onMounted(updateSelected)
         <image
           class="tab-icon"
           :src="selected === index ? tab.activeIcon : tab.icon"
+          :key="selected === index ? tab.activeIcon : tab.icon"
           mode="aspectFit"
         />
         <text class="tab-label" :class="{ active: selected === index }">{{ tab.text }}</text>

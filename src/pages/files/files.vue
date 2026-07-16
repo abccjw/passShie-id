@@ -45,6 +45,11 @@ const previewUrl = ref('')
 const previewText = ref('')
 const showPreview = ref(false)
 const showTextDialog = ref(false)
+const actionSheetVisible = ref(false)
+const actionSheetItems = ref([])
+const currentFile = ref(null)
+const deleteConfirmVisible = ref(false)
+const pendingDeleteFile = ref(null)
 
 onMounted(() => {
   if (!requireUnlocked()) return
@@ -90,16 +95,43 @@ async function onUpload() {
 }
 
 function onMore(file) {
+  currentFile.value = file
   const options = ['删除']
   if (isImage(file.name) || isText(file.name)) options.unshift('预览')
-  uni.showActionSheet({
-    itemList: options,
-    success: (res) => {
-      const opt = options[res.tapIndex]
-      if (opt === '预览') previewFileItem(file)
-      if (opt === '删除') confirmDelete(file)
-    },
-  })
+  actionSheetItems.value = options.map((label) => ({ label }))
+  actionSheetVisible.value = true
+}
+
+function onActionSheetSelected(e) {
+  actionSheetVisible.value = false
+  const file = currentFile.value
+  if (!file) return
+  const opt = actionSheetItems.value[e.index]?.label
+  if (opt === '预览') previewFileItem(file)
+  if (opt === '删除') confirmDelete(file)
+  currentFile.value = null
+}
+
+function onActionSheetCancel() {
+  actionSheetVisible.value = false
+  currentFile.value = null
+}
+
+function confirmDelete(file) {
+  pendingDeleteFile.value = file
+  deleteConfirmVisible.value = true
+}
+
+function onDeleteConfirm() {
+  deleteConfirmVisible.value = false
+  const file = pendingDeleteFile.value
+  if (file) doDelete(file.id)
+  pendingDeleteFile.value = null
+}
+
+function onDeleteCancel() {
+  deleteConfirmVisible.value = false
+  pendingDeleteFile.value = null
 }
 
 async function previewFileItem(file) {
@@ -137,17 +169,6 @@ function decodeText(base64) {
   } catch (e) {
     return '文本解码失败'
   }
-}
-
-function confirmDelete(file) {
-  uni.showModal({
-    title: '删除文件',
-    content: `确定删除「${file.name}」？此操作不可恢复。`,
-    confirmColor: '#D54941',
-    success: (res) => {
-      if (res.confirm) doDelete(file.id)
-    },
-  })
 }
 
 async function doDelete(id) {
@@ -255,6 +276,29 @@ function copyText() {
         </view>
       </template>
     </t-dialog>
+
+    <!-- 更多操作 -->
+    <t-action-sheet
+      :visible="actionSheetVisible"
+      :items="actionSheetItems"
+      theme="list"
+      cancel-text="取消"
+      @selected="onActionSheetSelected"
+      @cancel="onActionSheetCancel"
+      @close="onActionSheetCancel"
+    />
+
+    <!-- 删除确认 -->
+    <t-dialog
+      :visible="deleteConfirmVisible"
+      title="删除文件"
+      :content="`确定删除「${pendingDeleteFile?.name || ''}」？此操作不可恢复。`"
+      :confirm-btn="{ content: '确定', theme: 'danger' }"
+      cancel-btn="取消"
+      @confirm="onDeleteConfirm"
+      @cancel="onDeleteCancel"
+      @close="onDeleteCancel"
+    />
   </view>
 </template>
 

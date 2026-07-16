@@ -17,7 +17,7 @@
 /**
  * 动态验证码（TOTP）列表页
  *  - 列出全部 type==='totp' 的条目，按 id 取回完整字段（secret/algorithm/digits/period）驱动 totp-item 实时滚动。
- *  - 右滑条目（t-swipe-cell）显示「编辑」，跳转 entry/edit 编辑页（buildEditUrl 透传参数，避免二次查询）。
+ *  - 右滑条目（t-swipe-cell）显示「编辑」「删除」：编辑跳 entry/edit（buildEditUrl 透传参数）；删除走 vault.deleteEntry 软删（进回收站，带二次确认）。
  *  - 新增方式：扫描二维码（otpauth:// 由 parseOtpauthUri 解析）或手动输入密钥。
  *  - 自定义导航栏，需适配状态栏高度/颜色。
  */
@@ -31,6 +31,13 @@ import TotpItem from '@/components/totp-item.vue'
 const items = ref([])
 const loading = ref(false)
 const statusBarHeight = ref(0)
+const addSheetVisible = ref(false)
+const addSheetItems = [
+  { label: '扫描二维码' },
+  { label: '手动输入密钥' },
+]
+const deleteConfirmVisible = ref(false)
+const pendingDeleteItem = ref(null)
 
 async function load() {
   if (!requireUnlocked()) return
@@ -95,22 +102,61 @@ function manualAdd() {
 }
 
 function addAccount() {
-  uni.showActionSheet({
-    itemList: ['扫描二维码', '手动输入密钥'],
-    success: (res) => {
-      if (res.tapIndex === 0) scan()
-      else manualAdd()
-    },
-  })
+  addSheetVisible.value = true
+}
+
+function goBack() {
+  const pages = getCurrentPages()
+  if (pages.length > 1) uni.navigateBack()
+  else uni.switchTab({ url: '/pages/vault/vault' })
+}
+
+function onAddSheetSelected(e) {
+  addSheetVisible.value = false
+  if (e.index === 0) scan()
+  else manualAdd()
+}
+
+function onAddSheetCancel() {
+  addSheetVisible.value = false
 }
 
 function onSwipeAction(action, source) {
   // t-swipe-cell 的 @click 事件仅在点击左右操作按钮时触发（不会冒泡到主内容区）
   // action 对象来自 :right 数组；source 为 'left' 或 'right'
-  if (source !== 'right' || action.text !== '编辑') return
+  if (source !== 'right') return
   const item = action._item
   if (!item) return
-  uni.navigateTo({ url: buildEditUrl(item) })
+  if (action.text === '编辑') {
+    uni.navigateTo({ url: buildEditUrl(item) })
+  } else if (action.text === '删除') {
+    confirmDelete(item)
+  }
+}
+
+function confirmDelete(item) {
+  pendingDeleteItem.value = item
+  deleteConfirmVisible.value = true
+}
+
+async function onDeleteConfirm() {
+  deleteConfirmVisible.value = false
+  const item = pendingDeleteItem.value
+  if (!item) return
+  try {
+    await vault.deleteEntry(item.id)
+    uni.showToast({ title: '已删除', icon: 'success' })
+    await load()
+  } catch (e) {
+    uni.showToast({ title: '删除失败：' + (e && e.message ? e.message : e), icon: 'none' })
+  } finally {
+    pendingDeleteItem.value = null
+  }
+}
+
+function onDeleteCancel() {
+  deleteConfirmVisible.value = false
+  pendingDeleteItem.value = null
 }
 
 onLoad(() => {
@@ -145,7 +191,8 @@ onShow(load)
         v-for="it in items"
         :key="it.id"
         :right="[
-          { text: '编辑', icon: 'edit-1', style: 'background-color: #0052D9; color: #fff; height: 100%; display: flex; align-items: center; justify-content: center; width: 140rpx;', _item: it }
+          { text: '编辑', icon: 'edit-1', style: 'background-color: #0052D9; color: #fff; height: 100%; display: flex; align-items: center; justify-content: center; width: 140rpx;', _item: it },
+          { text: '删除', icon: 'delete', style: 'background-color: #E34D59; color: #fff; height: 100%; display: flex; align-items: center; justify-content: center; width: 140rpx;', _item: it }
         ]"
         @click="onSwipeAction"
       >
@@ -168,6 +215,29 @@ onShow(load)
       <t-icon name="add" size="32rpx" color="#0052D9" />
       <text>添加验证器账号</text>
     </view>
+
+    <!-- 添加方式选择 -->
+    <t-action-sheet
+      :visible="addSheetVisible"
+      :items="addSheetItems"
+      theme="list"
+      cancel-text="取消"
+      @selected="onAddSheetSelected"
+      @cancel="onAddSheetCancel"
+      @close="onAddSheetCancel"
+    />
+
+    <!-- 删除确认 -->
+    <t-dialog
+      :visible="deleteConfirmVisible"
+      title="删除确认"
+      :content="`确定删除「${pendingDeleteItem?.issuer || pendingDeleteItem?.label || '该动态验证码'}」吗？删除后可在回收站中恢复。`"
+      :confirm-btn="{ content: '删除', theme: 'danger' }"
+      cancel-btn="取消"
+      @confirm="onDeleteConfirm"
+      @cancel="onDeleteCancel"
+      @close="onDeleteCancel"
+    />
   </view>
 </template>
 

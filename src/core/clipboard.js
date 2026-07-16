@@ -14,10 +14,12 @@
 
 /**
  * clipboard.js — 剪贴板定时清除调度（PRD §5.21）
- *  - 复制账号密码后，默认 30s 自动清除剪贴板
+ *  - 复制账号密码后，按设置时长自动清除剪贴板
  *  - 实际写入剪贴板由调用方完成（uni.setClipboardData）；本模块仅负责「定时清零」这一安全行为
  *  - clearFn 由调用方注入（测试时可注入 mock）
  */
+
+import { vault } from '@/services/appVault.js'
 
 export function createClipboardClearer(clearFn, defaultTimeoutMs = 30000) {
   let timer = null
@@ -46,4 +48,58 @@ export function createClipboardClearer(clearFn, defaultTimeoutMs = 30000) {
   }
 
   return { scheduleClear, cancel, isPending }
+}
+
+/* ----------------------------- 全局统一入口 ----------------------------- */
+
+let _timer = null
+
+export function clearClipboard() {
+  try {
+    uni.setClipboardData({ data: '' })
+  } catch (e) {}
+}
+
+/**
+ * 设置剪贴板内容并按用户设置自动清除。
+ * @param {string} data 要写入剪贴板的内容
+ * @param {string} [label] 提示前缀，如「账号已复制」
+ */
+export async function setClipboardWithAutoClear(data, label) {
+  if (!data) return
+  return new Promise((resolve) => {
+    uni.setClipboardData({
+      data,
+      success: async () => {
+        if (_timer) {
+          clearTimeout(_timer)
+          _timer = null
+        }
+        const settings = await vault.getSettings()
+        if (settings.clipboardClearEnabled && settings.clipboardClearSeconds > 0) {
+          const ms = settings.clipboardClearSeconds * 1000
+          _timer = setTimeout(() => clearClipboard(), ms)
+          const sec = settings.clipboardClearSeconds
+          uni.showToast({ title: `${label || '已复制'}，${sec}s 后清除`, icon: 'none' })
+        } else {
+          uni.showToast({ title: label || '已复制', icon: 'none' })
+        }
+        resolve()
+      },
+      fail: () => {
+        uni.showToast({ title: '复制失败', icon: 'none' })
+        resolve()
+      },
+    })
+  })
+}
+
+/**
+ * 取消当前待执行的剪贴板清除（例如用户主动退出受保护页面时）。
+ */
+export function cancelClipboardClear() {
+  if (_timer) {
+    clearTimeout(_timer)
+    _timer = null
+  }
 }

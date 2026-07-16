@@ -20,6 +20,8 @@
  *  - 其他平台（小程序等）不支持直接文件操作，返回明确错误提示。
  */
 
+import { vault } from '@/services/appVault.js'
+
 /**
  * 导出文本为文件。
  * @param {string} fileName 文件名（含扩展名）
@@ -108,11 +110,18 @@ export function importTextFile() {
 
   // #ifdef APP-PLUS
   return pickFileViaSAF('text/plain').then(({ name, base64Content }) => {
+    if (!base64Content) return Promise.reject(new Error('读取文件内容为空'))
     const bin = atob(base64Content)
     const bytes = new Uint8Array(bin.length)
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-    const content = new TextDecoder('utf-8').decode(bytes)
-    return { name, content: String(content) }
+    let content = new TextDecoder('utf-8').decode(bytes)
+    content = String(content).trim()
+    // 去除 UTF-8 BOM（部分系统/编辑器保存的 TXT 会带 BOM）
+    if (content.charCodeAt(0) === 0xFEFF) {
+      content = content.slice(1)
+    }
+    if (!content) return Promise.reject(new Error('读取文件内容为空'))
+    return { name, content }
   })
   // #endif
 
@@ -127,6 +136,32 @@ function getErrMsg(e) {
   if (e.message) return e.message
   if (e.target && e.target.error && e.target.error.message) return e.target.error.message
   return '未知错误'
+}
+
+/**
+ * 兼容不同 5+ Runtime 创建 Java byte[]。
+ * 优先 plus.android.newArray('byte', n)，不存在时退回到 java.lang.reflect.Array + Class.forName('[B')。
+ */
+function createJavaByteArray(size) {
+  // #ifdef APP-PLUS
+  if (typeof plus !== 'undefined' && plus.android && typeof plus.android.newArray === 'function') {
+    try {
+      return plus.android.newArray('byte', size)
+    } catch (e) {
+      // 继续回退
+    }
+  }
+  try {
+    const ArrayClass = plus.android.importClass('java.lang.reflect.Array')
+    const ClassClass = plus.android.importClass('java.lang.Class')
+    const byteArrayClass = ClassClass.forName('[B')
+    const ByteType = byteArrayClass.getComponentType()
+    return ArrayClass.newInstance(ByteType, size)
+  } catch (e) {
+    throw new Error('创建读取缓冲区失败：' + getErrMsg(e))
+  }
+  // #endif
+  throw new Error('创建读取缓冲区失败：当前平台不支持')
 }
 
 /**
@@ -163,6 +198,8 @@ export function saveTextFileViaSAF(fileName, text, mimeType = 'text/plain') {
         }
         // 处理完恢复原回调，避免污染后续 startActivityForResult
         main.onActivityResult = prev || null
+        // 保存对话框已返回：解除后台锁定抑制，恢复正常后台自动锁定策略
+        vault.setSuppressBackgroundLock(false)
 
         // Activity.RESULT_OK = -1；RESULT_CANCELED = 0
         if (resultCode !== -1 || !data) {
@@ -193,8 +230,12 @@ export function saveTextFileViaSAF(fileName, text, mimeType = 'text/plain') {
           reject(new Error('写入文件失败：' + (e && e.message ? e.message : e)))
         }
       }
+      // 另存为期间 App 会进入后台（系统保存对话框是独立 Activity）。
+      // 抑制后台自动锁定，避免返回时保险库已清空导致导出失败。
+      vault.setSuppressBackgroundLock(true)
       main.startActivityForResult(intent, REQUEST_CODE)
     } catch (e) {
+      vault.setSuppressBackgroundLock(false)
       reject(new Error('无法打开保存对话框：' + (e && e.message ? e.message : e)))
     }
   })
@@ -232,6 +273,8 @@ export function pickFileViaSAF(mimeType = '*/*') {
           return
         }
         main.onActivityResult = prev || null
+        // 选择对话框已返回：解除后台锁定抑制，恢复正常后台自动锁定策略
+        vault.setSuppressBackgroundLock(false)
         if (resultCode !== -1 || !data) {
           return reject(new Error('已取消选择'))
         }
@@ -245,10 +288,8 @@ export function pickFileViaSAF(mimeType = '*/*') {
           let size = 0
           try {
             const OpenableColumns = plus.android.importClass('android.provider.OpenableColumns')
-            const projection = plus.android.newArray('java.lang.String', 2)
-            projection[0] = OpenableColumns.DISPLAY_NAME
-            projection[1] = OpenableColumns.SIZE
-            const cursor = resolver.query(uri, projection, null, null, null)
+            // 当前 5+ Runtime 不一定提供 plus.android.newArray，传 null 查询全部列即可
+            const cursor = resolver.query(uri, null, null, null, null)
             if (cursor) {
               plus.android.importClass(cursor)
               if (cursor.moveToFirst()) {
@@ -268,7 +309,12 @@ export function pickFileViaSAF(mimeType = '*/*') {
           const ByteArrayOutputStream = plus.android.importClass('java.io.ByteArrayOutputStream')
           const Base64 = plus.android.importClass('android.util.Base64')
           const baos = new ByteArrayOutputStream()
-          const buf = plus.android.newArray('byte', 8192)
+          let buf
+          try {
+            buf = createJavaByteArray(8192)
+          } catch (bufErr) {
+            return reject(new Error(bufErr.message))
+          }
           let len
           while ((len = input.read(buf)) > 0) {
             baos.write(buf, 0, len)
@@ -288,8 +334,12 @@ export function pickFileViaSAF(mimeType = '*/*') {
           reject(new Error('读取文件失败：' + (e && e.message ? e.message : e)))
         }
       }
+      // 选择文件期间 App 会进入后台（系统文件选择器是独立 Activity）。
+      // 抑制后台自动锁定，避免选好文件返回时保险库已被清空、导致文件无法保存进保险箱。
+      vault.setSuppressBackgroundLock(true)
       main.startActivityForResult(intent, REQUEST_CODE)
     } catch (e) {
+      vault.setSuppressBackgroundLock(false)
       reject(new Error('无法打开文件选择器：' + (e && e.message ? e.message : e)))
     }
   })

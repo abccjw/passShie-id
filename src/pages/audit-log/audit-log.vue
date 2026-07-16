@@ -67,10 +67,14 @@ function askClear() {
   }, 1000)
 }
 
-const clearConfirmDisabled = computed(() => clearCountdown.value > 0)
+const clearConfirmBtn = computed(() => ({
+  content: clearCountdown.value > 0 ? `清空（${clearCountdown.value}）` : '清空',
+  theme: 'danger',
+  disabled: clearCountdown.value > 0,
+}))
 
 async function confirmClear() {
-  if (clearConfirmDisabled.value) return
+  if (clearCountdown.value > 0) return
   if (!clearPwd.value) {
     clearError.value = '请输入主密码'
     return
@@ -157,9 +161,7 @@ function itemColor(status) {
       :visible="clearVisible"
       title="清空审计日志"
       :close-on-overlay-click="false"
-      :confirm-btn="clearConfirmDisabled
-        ? { content: `请阅读 (${clearCountdown}s)`, theme: 'danger', disabled: true }
-        : { content: '清空', theme: 'danger' }"
+      :confirm-btn="clearConfirmBtn"
       cancel-btn="取消"
       @confirm="confirmClear"
       @cancel="closeClear"

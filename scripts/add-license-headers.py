@@ -53,6 +53,10 @@ def add_to_text(path, anchor_after_first_script=False):
 
 
 ROOTS = ["src", "scripts", "tests"]
+
+# 仓库根目录下的构建/配置源文件（脚本默认只遍历子目录，这里单独补上）。
+ROOT_FILES = ["vite.config.js", "vite.config.ts"]
+
 COUNT = 0
 for root in ROOTS:
     for dirpath, dirs, files in os.walk(root):
@@ -64,9 +68,14 @@ for root in ROOTS:
                 if add_to_text(p, anchor_after_first_script=True):
                     COUNT += 1
                     print("vue:", p)
-            elif fn.endswith(".js") or fn.endswith(".py"):
+            elif fn.endswith((".js", ".mjs", ".cjs", ".py", ".ts")):
                 if add_to_text(p, anchor_after_first_script=False):
                     COUNT += 1
-                    print("js/py:", p)
+                    print("src:", p)
+
+for fn in ROOT_FILES:
+    if os.path.exists(fn) and add_to_text(fn, anchor_after_first_script=False):
+        COUNT += 1
+        print("root:", fn)
 
 print(f"\nDONE: added header to {COUNT} files")

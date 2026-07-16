@@ -19,13 +19,27 @@
  *  - 调整自动锁定、剪贴板清除时长、暴力破解自擦除策略等安全偏好，写回保险库设置。
  *  - 提供「密码生成器」入口（/pages/generator/generator?mode=settings）。
  */
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
 import { requireUnlocked } from '@/utils/guard.js'
 
-const s = ref({ autoLockSeconds: 300, clipboardClearSeconds: 30, wipeEnabled: false })
+const s = ref({ autoLockSeconds: 300, clipboardClearSeconds: 30, clipboardClearEnabled: true, wipeEnabled: false })
 const wipeConfirm = ref(false)
+const showClipboardSheet = ref(false)
+
+const intervalOptions = [
+  { label: '30 秒', seconds: 30 },
+  { label: '60 秒', seconds: 60 },
+  { label: '180 秒', seconds: 180 },
+  { label: '360 秒', seconds: 360 },
+]
+const clipboardSheetItems = computed(() => intervalOptions.map((o) => ({ label: o.label })))
+
+const clipboardEnabled = computed(() => {
+  if (s.value.clipboardClearEnabled === undefined) return s.value.clipboardClearSeconds > 0
+  return !!s.value.clipboardClearEnabled
+})
 
 onMounted(load)
 onShow(load)
@@ -37,6 +51,27 @@ function update(patch) {
   vault.updateSettings(patch)
   // 同步本地响应式状态，避免受控开关在重渲染时回弹到旧值
   s.value = { ...s.value, ...patch }
+}
+function toggleClipboardEnabled(c) {
+  const enabled = !!c.value
+  if (enabled) {
+    const seconds = s.value.clipboardClearSeconds > 0 ? s.value.clipboardClearSeconds : 30
+    update({ clipboardClearEnabled: true, clipboardClearSeconds: seconds })
+  } else {
+    update({ clipboardClearEnabled: false })
+  }
+}
+function openClipboardSheet() {
+  if (!clipboardEnabled.value) return
+  showClipboardSheet.value = true
+}
+function onClipboardSelected(e) {
+  showClipboardSheet.value = false
+  const option = intervalOptions[e.index]
+  if (option) update({ clipboardClearSeconds: option.seconds })
+}
+function onClipboardCancel() {
+  showClipboardSheet.value = false
 }
 function askWipe() {
   wipeConfirm.value = true
@@ -58,8 +93,11 @@ function go(url) {
       <t-cell title="自动锁定" description="切后台后自动锁定" :bordered="false">
         <template #note><t-switch :value="s.autoLockSeconds > 0" @change="(c)=>update({autoLockSeconds: c.value ? 300 : 0})" /></template>
       </t-cell>
-      <t-cell title="剪贴板定时清除" :bordered="false">
-        <template #note>{{ s.clipboardClearSeconds }}s</template>
+      <t-cell title="剪贴板定时清除" :description="clipboardEnabled ? '复制敏感数据后自动清除' : '已关闭'" :bordered="false" @click="openClipboardSheet">
+        <template #note>
+          <text v-if="clipboardEnabled" class="interval-note" @click.stop="openClipboardSheet">{{ s.clipboardClearSeconds }}s</text>
+          <t-switch :value="clipboardEnabled" @change="toggleClipboardEnabled" />
+        </template>
       </t-cell>
       <t-cell title="失败擦除策略" description="默认关闭" :bordered="false">
         <template #note><t-switch :value="s.wipeEnabled" @change="(c)=>c.value ? askWipe() : update({wipeEnabled:false})" /></template>
@@ -91,6 +129,16 @@ function go(url) {
       @cancel="wipeConfirm = false"
       @close="wipeConfirm = false"
     />
+
+    <t-action-sheet
+      :visible="showClipboardSheet"
+      :items="clipboardSheetItems"
+      theme="list"
+      cancel-text="取消"
+      @selected="onClipboardSelected"
+      @cancel="onClipboardCancel"
+      @close="onClipboardCancel"
+    />
   </view>
 </template>
 
@@ -100,4 +148,11 @@ function go(url) {
 .audit-title { font-weight: 700; padding: 16rpx 0; }
 .audit-row { color: var(--text-2); font-size: 26rpx; padding: 10rpx 0; }
 .audit-note { color: var(--text-3); font-size: 22rpx; padding: 12rpx 0; }
+.interval-note {
+  color: var(--text-3);
+  font-size: 28rpx;
+  margin-right: 20rpx;
+  min-width: 60rpx;
+  text-align: right;
+}
 </style>

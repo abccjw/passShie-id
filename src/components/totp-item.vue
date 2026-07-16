@@ -18,10 +18,11 @@
  * totp-item.vue — 动态验证码列表行组件
  *  - 自管理 1s 定时器，实时滚动 6/8 位动态码与环形倒计时（t-progress circle）。
  *  - 头像色块按 issuer/label 哈希取色（已知品牌优先），首字母作占位。
- *  - 点击整行复制当前码（30s 后自动清除剪贴板）。
+ *  - 点击整行复制当前码（按安全设置自动清除剪贴板）。
  */
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { generateTotp } from '@/core/totp.js'
+import { setClipboardWithAutoClear } from '@/core/clipboard.js'
 
 const props = defineProps({
   issuer: { type: String, default: '' },
@@ -136,15 +137,7 @@ function copy() {
     uni.showToast({ title: '暂无可用验证码', icon: 'none' })
     return
   }
-  uni.setClipboardData({
-    data: code.value,
-    success: () => {
-      setTimeout(() => {
-        try { uni.setClipboardData({ data: '' }) } catch (e) {}
-      }, 30000)
-      uni.showToast({ title: '已复制，30s 后清除', icon: 'none' })
-    },
-  })
+  setClipboardWithAutoClear(code.value, '已复制')
 }
 </script>
 

@@ -17,12 +17,13 @@
 /**
  * 条目详情页（受保护页面）
  *  - 按 id 取回完整明文（仅内存），按 type 分账号 / 备忘录 / TOTP 三种展示形态。
- *  - 复制按字段逐条进行，30s 后自动清空剪贴板；TOTP 条目内嵌 totp-code 实时码。
+ *  - 复制按字段逐条进行，按安全设置自动清空剪贴板；TOTP 条目内嵌 totp-code 实时码。
  *  - 底部「复制当前信息」汇总全部字段；删除走软删除（进回收站）。
  */
 import { ref, computed } from 'vue'
 import { onShow, onLoad } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
+import { setClipboardWithAutoClear } from '@/core/clipboard.js'
 import { requireUnlocked } from '@/utils/guard.js'
 import TotpCode from '@/components/totp-code.vue'
 import { goEdit } from '@/utils/nav.js'
@@ -51,15 +52,7 @@ async function load() {
 
 function copy(text, label) {
   if (!text) return
-  uni.setClipboardData({
-    data: text,
-    success: () => {
-      setTimeout(() => {
-        try { uni.setClipboardData({ data: '' }) } catch (e) {}
-      }, 30000)
-      uni.showToast({ title: (label || '已复制') + '，30s 后清除', icon: 'none' })
-    },
-  })
+  setClipboardWithAutoClear(text, label || '已复制')
 }
 
 function copyAll() {

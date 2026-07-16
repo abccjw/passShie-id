@@ -258,7 +258,7 @@ async function tryBiometricUnlock() {
         title="重置保险库"
         content="将清除所有本地数据并重新设置主密码。此操作不可恢复，确定继续？"
         :confirm-btn="resetConfirmDisabled
-          ? { content: `请阅读 (${resetCountdown}s)`, theme: 'danger', disabled: true }
+          ? { content: `重置（${resetCountdown}）`, theme: 'danger', disabled: true }
           : { content: '重置', theme: 'danger' }"
         cancel-btn="取消"
         @confirm="confirmReset"

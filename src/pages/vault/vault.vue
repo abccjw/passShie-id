@@ -17,15 +17,16 @@
 /**
  * 保险库主页（受保护页面，onShow 经 requireUnlocked 闸门）
  *  - 展示全部 account / memo 条目（excludeTypes 排除 totp，TOTP 在独立 tab）。
- *  - 支持分类筛选、关键词搜索（标题/账号/备注/正文）、长按移入回收站。
- *  - 列表项快捷「复制账号 / 复制密码」，复制后 30s 自动清空剪贴板。
+ *  - 支持分类筛选、关键词搜索（标题/账号/备注/正文）。
+ *  - 列表项快捷「复制账号 / 复制密码」；长按条目直接编辑。
  *  - 监听全局 entryUpdated 事件刷新列表（新增/编辑/导入后）。
  */
 import { ref, watch, computed } from 'vue'
 import { onShow, onLoad, onUnload } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
+import { setClipboardWithAutoClear } from '@/core/clipboard.js'
 import { requireUnlocked } from '@/utils/guard.js'
-import { goDetail } from '@/utils/nav.js'
+import { goDetail, goEdit } from '@/utils/nav.js'
 
 const entries = ref([])
 const categories = ref([])
@@ -127,41 +128,12 @@ async function copyPassword(item) {
 }
 
 function setClipboard(data, title) {
-  uni.setClipboardData({
-    data,
-    success: () => {
-      setTimeout(() => {
-        try {
-          uni.setClipboardData({ data: '' })
-        } catch (e) {}
-      }, 30000)
-      uni.showToast({ title: title + '，30s 后清除', icon: 'none' })
-    },
-  })
+  setClipboardWithAutoClear(data, title)
 }
-
-const deleteDialogVisible = ref(false)
-const deleteTarget = ref(null)
 
 function onLongPress(item) {
-  deleteTarget.value = item
-  deleteDialogVisible.value = true
-}
-async function confirmDelete() {
-  if (!deleteTarget.value) return
-  try {
-    await vault.deleteEntry(deleteTarget.value.id)
-    uni.showToast({ title: '已移入回收站', icon: 'success' })
-    deleteDialogVisible.value = false
-    deleteTarget.value = null
-    await refresh()
-  } catch (e) {
-    uni.showToast({ title: e.message, icon: 'none' })
-  }
-}
-function cancelDelete() {
-  deleteDialogVisible.value = false
-  deleteTarget.value = null
+  // 长按条目直接进入编辑页，避免触发点击打开详情
+  goEdit(item.id)
 }
 
 onShow(load)
@@ -173,7 +145,8 @@ onShow(load)
     <view class="header">
       <text class="header-title">保险库</text>
       <view class="header-actions">
-        <view class="action-btn" @click="focusSearch">
+        <!-- 右上角搜索按钮已隐藏（搜索框仍保留，可正常使用） -->
+        <view class="action-btn" v-if="false" @click="focusSearch">
           <t-icon name="search" size="44rpx" color="#18191C" />
         </view>
         <view class="action-btn" @click="addEntry">
@@ -227,7 +200,7 @@ onShow(load)
         :key="e.id"
         class="entry-card"
         @click="openEntry(e)"
-        @longpress="onLongPress(e)"
+        @longpress.stop="onLongPress(e)"
       >
         <view class="entry-icon">{{ e.iconText }}</view>
         <view class="entry-info">
@@ -244,16 +217,6 @@ onShow(load)
       </view>
     </scroll-view>
 
-    <t-dialog
-      :visible="deleteDialogVisible"
-      title="删除条目"
-      content="确定要将该条目移入回收站吗？可在回收站恢复。"
-      confirm-btn="删除"
-      cancel-btn="取消"
-      @confirm="confirmDelete"
-      @cancel="cancelDelete"
-      @close="cancelDelete"
-    />
   </view>
 </template>
 

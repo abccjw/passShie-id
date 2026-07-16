@@ -128,12 +128,17 @@ def render(key, d, color, out_path):
 
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "src", "static", "tabbar")
+OUT_ACTIVE = os.path.join(os.path.dirname(__file__), "..", "src", "static", "tabbar-active")
 os.makedirs(OUT, exist_ok=True)
-GRAY = (0x71, 0x71, 0x7A, 255)
-BLUE = (0x00, 0x52, 0xD9, 255)
+os.makedirs(OUT_ACTIVE, exist_ok=True)
+GRAY = (0x71, 0x71, 0x7A, 255)   # 未选中（pages.json tabBar.color）
+BLUE = (0x00, 0x52, 0xD9, 255)   # 原生 tabBar 选中态（selectedColor，白底蓝图标）
+WHITE = (0xFF, 0xFF, 0xFF, 255)  # 自定义 tabBar 选中态（蓝底白图标，避免蓝底蓝图标不可见）
 
 for key, (td_name, d) in ICONS.items():
     render(key, d, GRAY, os.path.join(OUT, f"{key}.png"))
-    render(key, d, BLUE, os.path.join(OUT, f"{key}-active.png"))
+    # 将选中态图标放到独立目录，避免与未选中图标同目录导致部分平台缓存/切换异常
+    render(key, d, BLUE, os.path.join(OUT_ACTIVE, f"{key}-active.png"))
+    render(key, d, WHITE, os.path.join(OUT_ACTIVE, f"{key}-active-w.png"))
 
 print("DONE: 7 tabbar icons rendered from TDesign official MIT sources")

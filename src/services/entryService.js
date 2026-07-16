@@ -66,6 +66,7 @@ export function setDefaultKdfOptions(opts) {
 function defaultSettings() {
   return {
     clipboardClearSeconds: 30,
+    clipboardClearEnabled: true,
     autoLockSeconds: 300,
     wipeEnabled: false,
     wipeThreshold: 10,
@@ -372,6 +373,19 @@ export class VaultService {
    * 由 lock 页 onShow 读取后清除，避免影响后续正常的生物识别自动解锁。
    */
   suppressBiometricOnce = false
+
+  /**
+   * 外部 Activity（如系统文件选择器 SAF）进行中时为 true。
+   * App 进入后台时若此标志为 true，则跳过自动锁定——
+   * 否则在系统文件选择对话框打开期间（App 已退到后台）保险库会被清空，
+   * 用户选好文件返回时因会话丢失而保存失败（PRD 使用场景）。
+   * 由 fileIO.js 在调起 / 结束 SAF 时维护。
+   */
+  suppressBackgroundLock = false
+
+  setSuppressBackgroundLock(v) {
+    this.suppressBackgroundLock = !!v
+  }
 
   lockAndStayOnPassword() {
     this.lock()
@@ -1032,7 +1046,12 @@ export class VaultService {
   /* -------------------------------- 设置 ---------------------------------- */
 
   async getSettings() {
-    return (await this.store.get(KEYS.SETTINGS)) || defaultSettings()
+    const stored = (await this.store.get(KEYS.SETTINGS)) || defaultSettings()
+    // 兼容旧设置：缺少 clipboardClearEnabled 时，按原有 clipboardClearSeconds>0 视为开启
+    if (stored.clipboardClearEnabled === undefined) {
+      stored.clipboardClearEnabled = stored.clipboardClearSeconds > 0
+    }
+    return stored
   }
   /** 同步读取设置（供路由闸门 / 解锁页在 onShow 中同步分支使用）。 */
   getSettingsSync() {

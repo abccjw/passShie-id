@@ -18,11 +18,12 @@
  * totp-code.vue — 动态验证码展示组件（参考 2FA Auth 风格）
  *  - 根据 secret / algorithm / digits / period 自管理 1s 定时器
  *  - 展示当前码、线性倒计时、剩余时间、下一组验证码
- *  - 点击码/复制按钮可将当前码写入剪贴板（30s 后自动清除）
+ *  - 点击码/复制按钮可将当前码写入剪贴板（按安全设置自动清除）
  *  - 密钥无效时显示占位并禁用倒计时
  */
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { generateTotp } from '@/core/totp.js'
+import { setClipboardWithAutoClear } from '@/core/clipboard.js'
 
 const props = defineProps({
   secret: { type: String, default: '' },
@@ -118,17 +119,7 @@ function copy() {
     uni.showToast({ title: '暂无可用验证码', icon: 'none' })
     return
   }
-  uni.setClipboardData({
-    data: code.value,
-    success: () => {
-      setTimeout(() => {
-        try {
-          uni.setClipboardData({ data: '' })
-        } catch (e) {}
-      }, 30000)
-      uni.showToast({ title: '已复制，30s 后清除', icon: 'none' })
-    },
-  })
+  setClipboardWithAutoClear(code.value, '已复制')
 }
 </script>
 
