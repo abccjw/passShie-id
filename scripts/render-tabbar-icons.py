@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 用 TDesign 官方 MIT 图标（线性描边层 path 数据）渲染 48x48 tabBar PNG。
+# 用 TDesign 官方 MIT 图标（线性描边层 path 数据）渲染 81x81 tabBar PNG。
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -19,19 +19,18 @@ import os, re
 from PIL import Image, ImageDraw
 
 # 每个 tabBar 页面对应的 TDesign 图标名 + stroke 层 path d（24x24 viewBox）
+# 仅保留当前真实存在的 4 个 Tab 页；category/favorite/discover 页面已移除，不再渲染。
 ICONS = {
-    "vault":    ("wallet",    "M19 3H5.00002C3.89546 3 3.00003 3.89542 3.00002 4.99998C3.00001 6.10456 3.89544 7 5.00002 7H18M3 7V6M3 7H19C20.1045 7 21 7.89543 21 9V19C21 20.1046 20.1045 21 19 21H3V7ZM16 14H17"),
-    "totp":     ("time",      "M2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12Z M12 6.5L12 12L15 15"),
-    "favorite": ("star",      "M12.0001 3.67603L14.1867 9.96648L20.8449 10.1022L15.538 14.1256L17.4665 20.4999L12.0001 16.696L6.5337 20.4999L8.46217 14.1256L3.15527 10.1022L9.81354 9.96648L12.0001 3.67603Z"),
-    "files":    ("file",      "M14 2V8H20M14 2H15L20 7V8M14 2H4V22H20V8"),
-    "profile":  ("user",      "M16.5 7.5C16.5 9.98528 14.4853 12 12 12C9.51472 12 7.5 9.98528 7.5 7.5C7.5 5.01472 9.51472 3 12 3C14.4853 3 16.5 5.01472 16.5 7.5Z M20 21V19C20 16.7909 18.2091 15 16 15H8C5.79086 15 4 16.7909 4 19V21H20Z"),
-    "category": ("view-list", "M3 5H21M3 12H21M3 19H21"),
-    "discover": ("app",       "M3 3H10V10H3V3Z M14 14H21V21H14V14Z M3 14H10V21H3V14Z M21.5 6.5C21.5 8.70914 19.7091 10.5 17.5 10.5C15.2909 10.5 13.5 8.70914 13.5 6.5C13.5 4.29086 15.2909 2.5 17.5 2.5C19.7091 2.5 21.5 4.29086 21.5 6.5Z"),
+    "vault":   ("wallet", "M19 3H5.00002C3.89546 3 3.00003 3.89542 3.00002 4.99998C3.00001 6.10456 3.89544 7 5.00002 7H18M3 7V6M3 7H19C20.1045 7 21 7.89543 21 9V19C21 20.1046 20.1045 21 19 21H3V7ZM16 14H17"),
+    "totp":    ("time",   "M2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12Z M12 6.5L12 12L15 15"),
+    "files":   ("file",   "M14 2V8H20M14 2H15L20 7V8M14 2H4V22H20V8"),
+    "profile": ("user",   "M16.5 7.5C16.5 9.98528 14.4853 12 12 12C9.51472 12 7.5 9.98528 7.5 7.5C7.5 5.01472 9.51472 3 12 3C14.4853 3 16.5 5.01472 16.5 7.5Z M20 21V19C20 16.7909 18.2091 15 16 15H8C5.79086 15 4 16.7909 4 19V21H20Z"),
 }
 
-SIZE = 48
+SIZE = 81                          # uni-app 原生 tabBar 推荐尺寸，避免 48x48 被放大产生虚边/多余笔画
 VIEW = 24.0
-PAD = 3.0  # 留边，避免描边被裁切
+PAD = 5.0                          # 留边，避免 5px 描边被裁切
+STROKE_WIDTH = 5                   # TDesign 24x24 图标描边 1.5px，放大到 81x81 后约 5px
 
 
 def tokenize(d):
@@ -122,7 +121,7 @@ def render(key, d, color, out_path):
         return y * scale + PAD
 
     for (x1, y1, x2, y2) in segs:
-        draw.line([(sx(x1), sy(y1)), (sx(x2), sy(y2))], fill=color, width=3, joint="curve")
+        draw.line([(sx(x1), sy(y1)), (sx(x2), sy(y2))], fill=color, width=STROKE_WIDTH, joint="curve")
     img.save(out_path, "PNG")
     print(f"rendered {key} -> {out_path}")
 
@@ -139,6 +138,5 @@ for key, (td_name, d) in ICONS.items():
     render(key, d, GRAY, os.path.join(OUT, f"{key}.png"))
     # 将选中态图标放到独立目录，避免与未选中图标同目录导致部分平台缓存/切换异常
     render(key, d, BLUE, os.path.join(OUT_ACTIVE, f"{key}-active.png"))
-    render(key, d, WHITE, os.path.join(OUT_ACTIVE, f"{key}-active-w.png"))
 
-print("DONE: 7 tabbar icons rendered from TDesign official MIT sources")
+print("DONE: 4 tabbar icons rendered from TDesign official MIT sources")
