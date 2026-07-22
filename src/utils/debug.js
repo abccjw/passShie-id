@@ -16,8 +16,13 @@
  */
 
 // uni-app（Vite）在 dev 构建时 import.meta.env.DEV === true，release 时为 false。
-const DEV =
-  (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.DEV) || false
+//
+// ⚠️ 必须用「直接成员访问」形式 `import.meta.env.DEV`，让 Vite 能把它静态替换成字面量
+// （dev→true / release→false）。千万不要写成 `typeof import.meta !== 'undefined' && import.meta.env && ...`
+// 这类带「裸 import.meta 守卫」的写法——Vite 无法静态替换，会退而注入完整的 import.meta 垫片对象，
+// 其中 `.url` 用 `new URL("app-service.js", document.baseURI)` 计算；而 App 原生运行时没有全局
+// `URL` / `document`，这一行在模块求值阶段就抛 "URL is not defined"，导致整页白屏。
+const DEV = import.meta.env.DEV
 
 export function dbg(tag, ...args) {
   if (!DEV) return
