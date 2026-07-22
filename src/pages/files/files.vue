@@ -24,12 +24,13 @@ import { ref, onMounted, onUnmounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { requireUnlocked } from '@/utils/guard.js'
 import { useStatusBarHeight, toastSuccess, toastError } from '@/utils/ui.js'
-import { b64ToBytes } from '@/core/crypto.js'
+import { b64ToBytes, bytesToB64 } from '@/core/crypto.js'
 import {
   listFiles,
   addFile,
   deleteFile,
   getDecryptedBase64,
+  getDecryptedBytes,
   isImage,
   isText,
   formatSize,
@@ -45,6 +46,8 @@ const previewFile = ref(null)
 const previewUrl = ref('')
 const previewText = ref('')
 const showPreview = ref(false)
+const previewObjectUrl = ref('') // H5 端 createObjectURL 产生的 URL，关闭时需 revoke
+const previewLocalPath = ref('') // App 端临时文件虚拟路径，关闭时需删除
 const showTextDialog = ref(false)
 const actionSheetVisible = ref(false)
 const actionSheetItems = ref([])
@@ -137,14 +140,16 @@ async function previewFileItem(file) {
   if (!requireUnlocked()) return
   loading.value = true
   try {
-    const base64 = await getDecryptedBase64(file.id)
     if (isImage(file.name)) {
-      // 构建 data URL
+      // 解密到原始字节，再按平台生成可渲染的图片地址（避免超大 base64 data URL 在原生 App 无法显示）。
+      const bytes = await getDecryptedBytes(file.id)
+      const ext = (file.name.split('.').pop() || 'png').toLowerCase()
       const mime = mimeType(file.name)
-      previewUrl.value = `data:${mime};base64,${base64}`
+      previewUrl.value = await buildImagePreviewUrl(bytes, ext, mime)
       previewFile.value = file
       showPreview.value = true
     } else if (isText(file.name)) {
+      const base64 = await getDecryptedBase64(file.id)
       previewText.value = decodeText(base64)
       previewFile.value = file
       showTextDialog.value = true
@@ -154,6 +159,53 @@ async function previewFileItem(file) {
   } finally {
     loading.value = false
   }
+}
+
+/**
+ * 按平台生成图片预览地址：
+ *  - H5：使用 Blob + URL.createObjectURL（避免巨型 data URL 塞进 DOM）。
+ *  - APP：把解密字节写入应用私有临时文件，再用本地路径给 <image> 渲染
+ *    （原生 App 的 <image> 无法稳定渲染超大 base64 data URL，这是图片不显示的根因）。
+ *    写入失败则回退到 data URL。
+ */
+async function buildImagePreviewUrl(bytes, ext, mime) {
+  // #ifdef APP-PLUS
+  try {
+    return await writeTempImage(bytes, ext)
+  } catch (e) {
+    return `data:${mime};base64,${bytesToB64(bytes)}`
+  }
+  // #endif
+  // #ifndef APP-PLUS
+  const blob = new Blob([bytes], { type: mime })
+  const url = URL.createObjectURL(blob)
+  previewObjectUrl.value = url
+  return url
+  // #endif
+}
+
+/** App：把字节写入 _doc/uniapp_temp 下的临时文件，返回本地可渲染路径。 */
+function writeTempImage(bytes, ext) {
+  return new Promise((resolve, reject) => {
+    // #ifdef APP-PLUS
+    plus.io.requestFileSystem(plus.io.PRIVATE_DOC, (fs) => {
+      fs.root.getDirectory('uniapp_temp', { create: true }, (dirEntry) => {
+        const name = `preview_${Date.now()}_${Math.floor(Math.random() * 1e4)}.${ext}`
+        dirEntry.getFile(name, { create: true, exclusive: false }, (fileEntry) => {
+          fileEntry.createWriter((writer) => {
+            writer.onwriteend = () => {
+              previewLocalPath.value = fileEntry.fullPath
+              resolve(plus.io.convertLocalFileSystemURL(fileEntry.fullPath))
+            }
+            writer.onerror = () => reject(new Error('写预览文件失败'))
+            const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+            writer.write(ab)
+          }, () => reject(new Error('创建写入器失败')))
+        }, () => reject(new Error('创建预览文件失败')))
+      }, () => reject(new Error('创建临时目录失败')))
+    }, () => reject(new Error('访问文件系统失败')))
+    // #endif
+  })
 }
 
 function decodeText(base64) {
@@ -182,6 +234,23 @@ async function doDelete(id) {
 
 function closePreview() {
   showPreview.value = false
+  // #ifdef H5
+  if (previewObjectUrl.value) {
+    URL.revokeObjectURL(previewObjectUrl.value)
+    previewObjectUrl.value = ''
+  }
+  // #endif
+  // #ifdef APP-PLUS
+  const localPath = previewLocalPath.value
+  previewLocalPath.value = ''
+  if (localPath) {
+    plus.io.resolveLocalFileSystemURL(
+      localPath,
+      (entry) => entry.remove(() => {}, () => {}),
+      () => {}
+    )
+  }
+  // #endif
   previewUrl.value = ''
   previewFile.value = null
 }

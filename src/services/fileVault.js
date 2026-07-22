@@ -106,7 +106,7 @@ export async function deleteFile(id) {
   } catch (e) {}
 }
 
-export async function getDecryptedBase64(id) {
+export async function getDecryptedBytes(id) {
   const { kAes } = requireVek()
   const meta = getMeta()
   const record = meta.find((f) => f.id === id)
@@ -115,8 +115,11 @@ export async function getDecryptedBase64(id) {
   if (!encryptedB64) throw new Error('文件内容缺失')
   const cipher = b64ToBytes(encryptedB64)
   const nonce = b64ToBytes(record.nonce)
-  const plain = await aesGcmDecrypt(cipher, kAes, nonce)
-  return bytesToB64(plain)
+  return aesGcmDecrypt(cipher, kAes, nonce)
+}
+
+export async function getDecryptedBase64(id) {
+  return bytesToB64(await getDecryptedBytes(id))
 }
 
 export function isImage(name) {
