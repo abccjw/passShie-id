@@ -24,7 +24,7 @@ import { getAuditLogs, clearAuditLogs } from '@/services/auditLog.js'
 import { requireUnlocked } from '@/utils/guard.js'
 import { vault } from '@/services/appVault.js'
 import { goBack } from '@/utils/nav.js'
-import { useStatusBarHeight, toastSuccess } from '@/utils/ui.js'
+import { useStatusBarHeight, toastSuccess, toast } from '@/utils/ui.js'
 
 const logs = ref([])
 const { statusBarHeight } = useStatusBarHeight()
@@ -50,12 +50,15 @@ function clearClearTimer() {
 }
 
 function askClear() {
-  if (!logs.value.length) return
+  if (!logs.value.length) {
+    toast('暂无审计日志可清空')
+    return
+  }
   clearVisible.value = true
   clearPwd.value = ''
   showClearPwd.value = false
   clearError.value = ''
-  clearCountdown.value = 5
+  clearCountdown.value = 3
   clearClearTimer()
   clearTimer = setInterval(() => {
     clearCountdown.value -= 1
@@ -63,10 +66,11 @@ function askClear() {
   }, 1000)
 }
 
+// 确认按钮始终可见（不再置灰禁用），倒计时期间标签显示 清空（3）→清空（2）→清空（1）；
+// 倒计时未结束时点它会被 confirmClear 的 clearCountdown > 0 守卫拦截，不会误清。
 const clearConfirmBtn = computed(() => ({
   content: clearCountdown.value > 0 ? `清空（${clearCountdown.value}）` : '清空',
   theme: 'danger',
-  disabled: clearCountdown.value > 0,
 }))
 
 async function confirmClear() {
@@ -127,7 +131,7 @@ function itemColor(status) {
           <t-icon name="chevron-left" size="44rpx" color="#18191C" />
         </view>
         <view class="nav-title">审计日志</view>
-        <view class="nav-btn nav-clear" v-if="logs.length" @click="askClear">清空</view>
+        <view class="nav-btn nav-clear" @click="askClear">清空</view>
       </view>
     </view>
 
