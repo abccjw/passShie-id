@@ -18,14 +18,13 @@ import { ref, computed, onUnmounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
 import { toast, toastSuccess, toastError } from '@/utils/ui.js'
+import { dbg, dbgErr } from '@/utils/debug.js'
 
 const pwd = ref('')
 const showPwd = ref(false)
 const error = ref('')
 const biometricAvailable = ref(false)
 const biometricEnabled = ref(false)
-// 临时调试信息（排查生物识别按钮不显示，确认根因后移除）
-const debugInfo = ref('')
 
 // 是否具备原生指纹识别能力（plus.fingerprint）
 function hasFingerprintApi() {
@@ -37,48 +36,37 @@ function hasFingerprintApi() {
 function checkBiometric(suppressAuto = false) {
   // #ifdef APP-PLUS
   try {
-    const lines = []
-    lines.push('[lock][bio] === checkBiometric ===')
-    lines.push('typeof plus = ' + (typeof plus))
-    lines.push('hasFingerprintApi = ' + hasFingerprintApi())
+    dbg('[lock][bio] === checkBiometric ===')
+    dbg('[lock][bio] hasFingerprintApi =', hasFingerprintApi())
     if (hasFingerprintApi()) {
       const fp = plus.fingerprint
-      lines.push('plus.fingerprint keys = ' + (fp ? Object.keys(fp).join(',') : 'null'))
+      dbg('[lock][bio] plus.fingerprint keys =', fp ? Object.keys(fp).join(',') : 'null')
       // 设备支持指纹（isSupport）即视为可用；不再硬卡 isEnrolledFingerprints ——
       // 该 API 在部分调试基座/真机上会误报 false，导致可用设备被错误隐藏按钮。
       // 若实际未录入指纹，authenticate() 会以错误码 3（未录入）优雅提示，不会崩。
       let supportOk = true
-      let enrolledReal = 'n/a'
       try {
         supportOk = typeof fp.isSupport !== 'function' ? true : fp.isSupport()
-        lines.push('isSupport() = ' + supportOk)
-      } catch (e) { lines.push('isSupport() EXC: ' + e.message); supportOk = true }
+        dbg('[lock][bio] isSupport() =', supportOk)
+      } catch (e) { dbg('[lock][bio] isSupport() EXC:', e.message); supportOk = true }
       try {
-        enrolledReal = typeof fp.isEnrolledFingerprints !== 'function' ? '(no api)' : fp.isEnrolledFingerprints()
-        lines.push('isEnrolledFingerprints() = ' + enrolledReal)
-      } catch (e) { lines.push('isEnrolledFingerprints() EXC: ' + e.message) }
+        const enrolledReal = typeof fp.isEnrolledFingerprints !== 'function' ? '(no api)' : fp.isEnrolledFingerprints()
+        dbg('[lock][bio] isEnrolledFingerprints() =', enrolledReal)
+      } catch (e) { dbg('[lock][bio] isEnrolledFingerprints() EXC:', e.message) }
       // 关键：只依赖 hasFingerprintApi && isSupport 来决定按钮是否可见
       biometricAvailable.value = hasFingerprintApi() && supportOk
     } else {
       biometricAvailable.value = false
     }
     biometricEnabled.value = isBiometricEnabled()
-    const showButton = biometricAvailable.value && biometricEnabled.value
-    lines.push('biometricAvailable = ' + biometricAvailable.value)
-    lines.push('biometricEnabled = ' + biometricEnabled.value)
-    lines.push('showButton = ' + showButton)
-    const dbg = lines.join('\n')
-    debugInfo.value = dbg
-    console.log(dbg)
+    dbg('[lock][bio] biometricAvailable =', biometricAvailable.value, 'biometricEnabled =', biometricEnabled.value)
     if (biometricAvailable.value && biometricEnabled.value && !suppressAuto) {
       useBiometric()
     }
   } catch (e) {
     biometricAvailable.value = false
     biometricEnabled.value = false
-    const msg = '[lock][bio] checkBiometric EXC: ' + (e && e.message)
-    debugInfo.value = msg
-    console.error(msg)
+    dbgErr('[lock][bio] checkBiometric EXC:', e && e.message)
   }
   // #endif
 }
@@ -122,7 +110,7 @@ async function unlock() {
     await vault.unlock(pwd.value)
     uni.reLaunch({ url: '/pages/vault/vault' })
   } catch (e) {
-    console.error('[lock] unlock => 失败:', e.message)
+    dbgErr('[lock] unlock => 失败:', e.message)
     error.value = e.message
   }
 }
@@ -225,9 +213,7 @@ function onBioSuccess() {
 function onBioError(e) {
   closeBioWaiting()
   const code = e && e.code
-  // 调试：把认证失败的错误码回显到面板，便于排查
-  debugInfo.value += '\n[bio][error] code=' + code + ' msg=' + ((e && (e.message || e.errMsg)) || '')
-  console.error('[lock][bio] authenticate error code=' + code + ' msg=' + ((e && (e.message || e.errMsg)) || ''))
+  dbgErr('[lock][bio] authenticate error code=' + code + ' msg=' + ((e && (e.message || e.errMsg)) || ''))
   // 用户取消（返回/关闭等待框）：静默，退回主密码输入
   if (code === 6) return
   // 指纹不匹配：可重试
@@ -264,7 +250,7 @@ async function tryBiometricUnlock() {
     await vault.unlock(password)
     uni.reLaunch({ url: '/pages/vault/vault' })
   } catch (e) {
-    console.error('[lock] tryBiometricUnlock => 解锁失败:', e.message)
+    dbgErr('[lock] tryBiometricUnlock => 解锁失败:', e.message)
     toast('生物识别解锁失败，请输入主密码')
   }
 }
@@ -326,11 +312,6 @@ async function tryBiometricUnlock() {
 
       <!-- 底部提示 -->
       <view class="hint">主密码遗忘后不可找回，请妥善保存加密导出或恢复短语</view>
-
-      <!-- 临时调试面板：排查生物识别按钮不显示（确认根因后移除） -->
-      <view v-if="debugInfo" class="debug-panel">
-        <text class="debug-text">{{ debugInfo }}</text>
-      </view>
 
       <t-dialog
         :visible="resetVisible"
@@ -499,26 +480,5 @@ async function tryBiometricUnlock() {
   color: #999999;
   text-align: center;
   line-height: 1.5;
-}
-
-.debug-panel {
-  position: fixed;
-  left: 16rpx;
-  right: 16rpx;
-  bottom: 16rpx;
-  max-height: 360rpx;
-  overflow-y: auto;
-  background: rgba(0, 0, 0, 0.82);
-  color: #4ee24e;
-  font-size: 20rpx;
-  line-height: 1.5;
-  padding: 16rpx 20rpx;
-  border-radius: 12rpx;
-  z-index: 9999;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-.debug-text {
-  font-family: monospace;
 }
 </style>
