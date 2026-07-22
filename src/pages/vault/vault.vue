@@ -18,7 +18,7 @@
  * 保险库主页（受保护页面，onShow 经 requireUnlocked 闸门）
  *  - 展示全部 account / memo 条目（excludeTypes 排除 totp，TOTP 在独立 tab）。
  *  - 支持分类筛选、关键词搜索（标题/账号/备注/正文）。
- *  - 列表项快捷「复制账号 / 复制密码」；长按条目直接编辑。
+ *  - 列表项快捷「复制账号 / 复制密码」；长按条目弹删除确认框。
  *  - 监听全局 entryUpdated 事件刷新列表（新增/编辑/导入后）。
  */
 import { ref, watch, computed } from 'vue'
@@ -26,7 +26,7 @@ import { onShow, onLoad, onUnload } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
 import { setClipboardWithAutoClear } from '@/core/clipboard.js'
 import { requireUnlocked } from '@/utils/guard.js'
-import { goDetail, goEdit } from '@/utils/nav.js'
+import { goDetail } from '@/utils/nav.js'
 import { toast, toastSuccess, toastError } from '@/utils/ui.js'
 
 const entries = ref([])
@@ -137,8 +137,31 @@ function setClipboard(data, title) {
 }
 
 function onLongPress(item) {
-  // 长按条目直接进入编辑页，避免触发点击打开详情
-  goEdit(item.id)
+  // 长按条目弹删除确认框，避免触发点击打开详情
+  pendingDelete.value = item
+  deleteVisible.value = true
+}
+
+// 长按删除确认
+const deleteVisible = ref(false)
+const pendingDelete = ref(null)
+async function onDeleteConfirm() {
+  deleteVisible.value = false
+  const item = pendingDelete.value
+  if (!item) return
+  try {
+    await vault.deleteEntry(item.id)
+    toastSuccess('已删除')
+    await refresh()
+  } catch (e) {
+    toastError(e)
+  } finally {
+    pendingDelete.value = null
+  }
+}
+function onDeleteCancel() {
+  deleteVisible.value = false
+  pendingDelete.value = null
 }
 
 onShow(load)
@@ -222,6 +245,17 @@ onShow(load)
       </view>
     </scroll-view>
 
+    <!-- 长按删除确认 -->
+    <t-dialog
+      :visible="deleteVisible"
+      title="删除条目"
+      :content="`确定删除「${pendingDelete?.title || '该条目'}」吗？删除后不可恢复。`"
+      :confirm-btn="{ content: '删除', theme: 'danger' }"
+      cancel-btn="取消"
+      @confirm="onDeleteConfirm"
+      @cancel="onDeleteCancel"
+      @close="onDeleteCancel"
+    />
   </view>
 </template>
 
