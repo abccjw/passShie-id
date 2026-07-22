@@ -30,6 +30,7 @@ import { evaluatePassword } from '@/core/strengthChecker.js'
 import { setClipboardWithAutoClear } from '@/core/clipboard.js'
 import { goBack as navGoBack } from '@/utils/nav.js'
 import { useStatusBarHeight, toastSuccess } from '@/utils/ui.js'
+import { dbg } from '@/utils/debug.js'
 
 const settings = ref({
   length: 20,
@@ -69,6 +70,7 @@ function saveSettingsDebounced() {
 // 仅在松手（dragend）时生成一次，避免拖动过程中频繁触发生成/强度评估导致卡顿。
 function onLengthDragEnd(ctx) {
   if (typeof ctx?.value === 'number') settings.length = ctx.value
+  dbg('generator', 'onLengthDragEnd value=', settings.length)
   generate()
   saveSettingsDebounced()
 }
@@ -76,16 +78,20 @@ function onLengthDragEnd(ctx) {
 // 开关切换频率低，实时生成即可
 function onToggle(key, e) {
   settings[key] = e.value
+  dbg('generator', 'onToggle', key, '=', e.value)
   generate()
   saveSettingsDebounced()
 }
 
 function generate() {
+  dbg('generator', 'generate len=', settings.length, 'upper=', settings.upper, 'lower=', settings.lower, 'digits=', settings.digits, 'symbols=', settings.symbols, 'excl=', settings.excludeAmbiguous)
   error.value = ''
   try {
     password.value = generatePassword({ ...settings.value })
+    dbg('generator', 'generate 成功, 密码长度=', password.value.length)
   } catch (e) {
     error.value = e.message
+    dbg('generator', 'generate 失败:', e.message)
   }
 }
 
@@ -116,6 +122,7 @@ onLoad((q) => {
 onShow(() => {
   const saved = getPasswordGeneratorSettings()
   settings.value = { ...saved }
+  dbg('generator', 'onShow loaded len=', saved.length)
   generate()
 })
 

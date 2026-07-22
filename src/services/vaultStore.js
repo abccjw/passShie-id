@@ -20,6 +20,8 @@
  *    供路由闸门等需要「同步判断初始化状态」的场景使用（避免 async 被当 bool 误判）。
  */
 
+import { dbg } from '../utils/debug.js'
+
 export class MemoryVaultStore {
   constructor() {
     this.map = new Map()
@@ -51,6 +53,7 @@ export class UniVaultStore {
   }
   async get(key) {
     const v = uni.getStorageSync(this.prefix + key)
+    dbg('store', 'get', key, '=>', v === '' || v === undefined || v === null ? 'null' : 'ok')
     return v === '' || v === undefined || v === null ? null : v
   }
   getSync(key) {
@@ -58,9 +61,11 @@ export class UniVaultStore {
     return v === '' || v === undefined || v === null ? null : v
   }
   async set(key, val) {
+    dbg('store', 'set', key, 'valType=', val === null ? 'null' : Array.isArray(val) ? 'array' : typeof val)
     uni.setStorageSync(this.prefix + key, val)
   }
   async remove(key) {
+    dbg('store', 'remove', key)
     uni.removeStorageSync(this.prefix + key)
   }
   async keys() {

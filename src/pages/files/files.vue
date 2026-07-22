@@ -25,6 +25,7 @@ import { onShow } from '@dcloudio/uni-app'
 import { requireUnlocked } from '@/utils/guard.js'
 import { useStatusBarHeight, toastSuccess, toastError } from '@/utils/ui.js'
 import { b64ToBytes, bytesToB64 } from '@/core/crypto.js'
+import { dbg, dbgErr } from '@/utils/debug.js'
 import {
   listFiles,
   addFile,
@@ -77,19 +78,24 @@ onUnmounted(() => {
 
 function loadFiles() {
   files.value = listFiles()
+  dbg('files', 'loadFiles 数量=', files.value.length)
 }
 
 async function onUpload() {
   if (!requireUnlocked()) return
+  dbg('files', 'onUpload 开始')
   loading.value = true
   try {
     const picked = await pickFile()
+    dbg('files', 'onUpload 已选择 name=', picked.name, 'size=', picked.size, 'type=', picked.type)
     await addFile(picked)
     toastSuccess('上传成功')
     loadFiles()
   } catch (e) {
     if (e.message !== '已取消选择') {
       toastError(e, '上传失败')
+    } else {
+      dbg('files', 'onUpload 用户取消')
     }
   } finally {
     loading.value = false
@@ -138,6 +144,7 @@ function onDeleteCancel() {
 
 async function previewFileItem(file) {
   if (!requireUnlocked()) return
+  dbg('files', 'previewFileItem id=', file.id, 'name=', file.name)
   loading.value = true
   try {
     if (isImage(file.name)) {
@@ -145,6 +152,7 @@ async function previewFileItem(file) {
       const bytes = await getDecryptedBytes(file.id)
       const ext = (file.name.split('.').pop() || 'png').toLowerCase()
       const mime = mimeType(file.name)
+      dbg('files', 'preview 图片 解密字节=', bytes.length, 'ext=', ext, 'mime=', mime)
       previewUrl.value = await buildImagePreviewUrl(bytes, ext, mime)
       previewFile.value = file
       showPreview.value = true
@@ -155,6 +163,7 @@ async function previewFileItem(file) {
       showTextDialog.value = true
     }
   } catch (e) {
+    dbgErr('files', 'previewFileItem 失败:', e.message)
     toastError(e, '预览失败')
   } finally {
     loading.value = false
@@ -171,8 +180,11 @@ async function previewFileItem(file) {
 async function buildImagePreviewUrl(bytes, ext, mime) {
   // #ifdef APP-PLUS
   try {
-    return await writeTempImage(bytes, ext)
+    const url = await writeTempImage(bytes, ext)
+    dbg('files', 'buildImagePreviewUrl APP 临时文件 url=', url)
+    return url
   } catch (e) {
+    dbg('files', 'buildImagePreviewUrl APP 写临时文件失败, 回退 data URL:', e.message)
     return `data:${mime};base64,${bytesToB64(bytes)}`
   }
   // #endif
@@ -180,6 +192,7 @@ async function buildImagePreviewUrl(bytes, ext, mime) {
   const blob = new Blob([bytes], { type: mime })
   const url = URL.createObjectURL(blob)
   previewObjectUrl.value = url
+  dbg('files', 'buildImagePreviewUrl H5 objectURL=', url)
   return url
   // #endif
 }
@@ -195,6 +208,7 @@ function writeTempImage(bytes, ext) {
           fileEntry.createWriter((writer) => {
             writer.onwriteend = () => {
               previewLocalPath.value = fileEntry.fullPath
+              dbg('files', 'writeTempImage 写入成功 path=', fileEntry.fullPath, 'convUrl=', plus.io.convertLocalFileSystemURL(fileEntry.fullPath))
               resolve(plus.io.convertLocalFileSystemURL(fileEntry.fullPath))
             }
             writer.onerror = () => reject(new Error('写预览文件失败'))
@@ -223,6 +237,7 @@ function decodeText(base64) {
 }
 
 async function doDelete(id) {
+  dbg('files', 'doDelete id=', id)
   try {
     await deleteFile(id)
     loadFiles()
@@ -233,6 +248,7 @@ async function doDelete(id) {
 }
 
 function closePreview() {
+  dbg('files', 'closePreview')
   showPreview.value = false
   // #ifdef H5
   if (previewObjectUrl.value) {

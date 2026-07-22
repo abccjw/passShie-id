@@ -29,6 +29,7 @@ import { findDuplicatePasswords } from '../core/duplicateDetector.js'
 import { entropyToMnemonic, mnemonicToEntropy } from '../core/mnemonic.js'
 import { mergeEntries } from '../core/versionResolver.js'
 import { addAuditLog, AuditTypes } from './auditLog.js'
+import { dbg, dbgErr } from '../utils/debug.js'
 
 const KEYS = {
   AUTH: 'vault.auth',
@@ -142,6 +143,7 @@ export class VaultService {
 
   /** 首次设置主密码（根信任建立，PRD §5.11 / §9.1）。 */
   async setup(masterPassword, deviceName = '本机', kdfOpts = null) {
+    dbg('vault', 'setup 开始')
     if (await this.isInitialized()) throw new Error('保险库已初始化')
     const salt = crypto.randomBytes(16)
     // F-07：主密码 KDF 升级 Argon2id（自适应参数；测试可传轻量 opts 加速）
@@ -181,17 +183,23 @@ export class VaultService {
     await this.store.set(KEYS.TAGS, [])
     await this.store.set(KEYS.SETTINGS, defaultSettings())
     this.session = { vekMaterial, kek, deviceId, deviceName }
+    dbg('vault', 'setup 完成, deviceId=', deviceId)
     return { ok: true, deviceId, deviceName }
   }
 
   /** 主密码解锁，解封 VEK 与 SM2 私钥进入内存（PRD §5.11）。 */
   async unlock(masterPassword) {
+    dbg('vault', 'unlock 开始')
     const auth = await this.store.get(KEYS.AUTH)
-    if (!auth) throw new Error('保险库未初始化')
+    if (!auth) {
+      dbgErr('vault', 'unlock 失败: 保险库未初始化')
+      throw new Error('保险库未初始化')
+    }
     const now = Date.now()
     // F-02 修复：锁定期间拒绝尝试，给出剩余秒数
     if (auth.lockUntil && now < auth.lockUntil) {
       const secs = Math.ceil((auth.lockUntil - now) / 1000)
+      dbg('vault', 'unlock 拒绝: 锁定中, 剩余秒=', secs)
       throw new Error(`账户已临时锁定，请 ${secs} 秒后重试`)
     }
     const salt = crypto.b64ToBytes(auth.salt)
@@ -218,11 +226,13 @@ export class VaultService {
       }
       await this.store.set(KEYS.AUTH, auth)
       addAuditLog(AuditTypes.VAULT_UNLOCK_FAILED, 'failure')
+      dbg('vault', 'unlock 失败: 主密码错误, 失败计数=', auth.failedAttempts, 'argon2=', isArgon2)
       const err = isArgon2
         ? '旧版 Argon2id 保险库无法稳定解锁，请点击「重置保险库」清除后重新设置'
         : '主密码错误'
       throw new Error(err)
     }
+    dbg('vault', 'unlock 校验通过, 解封 VEK')
     const vekMaterial = await crypto.unwrapVek(auth.wrappedVEK, kek)
     const sm2PrivateKeyHex = crypto.bytesToHex(await crypto.unwrapWithVek(auth.wrappedSM2Private, vekMaterial))
     this.session = { vekMaterial, kek, deviceId: auth.deviceId, deviceName: auth.deviceName, sm2PrivateKeyHex }
@@ -247,11 +257,13 @@ export class VaultService {
     auth.lockUntil = 0
     await this.store.set(KEYS.AUTH, auth)
     addAuditLog(AuditTypes.VAULT_UNLOCK, 'success')
+    dbg('vault', 'unlock 成功, deviceId=', auth.deviceId)
     return { ok: true, deviceId: auth.deviceId, deviceName: auth.deviceName }
   }
 
   /** 修改主密码：验证旧密码后重封装 VEK，更新 auth。 */
   async changeMasterPassword(oldPassword, newPassword) {
+    dbg('vault', 'changeMasterPassword 开始')
     const auth = await this.store.get(KEYS.AUTH)
     if (!auth) throw new Error('保险库未初始化')
     const { vekMaterial } = this._requireSession()
@@ -261,7 +273,11 @@ export class VaultService {
       kdf.iterations = parseInt(kdf.iterations, 10) || PBKDF2_DEFAULT_ITER_FALLBACK
     }
     const { kek: oldKek, ok } = await crypto.verifyMasterPasswordAndDerive(oldPassword, salt, auth.verifier, kdf)
-    if (!ok) throw new Error('旧主密码错误')
+    if (!ok) {
+      dbg('vault', 'changeMasterPassword 失败: 旧主密码错误')
+      throw new Error('旧主密码错误')
+    }
+    dbg('vault', 'changeMasterPassword 旧密码校验通过, 重封装 VEK')
     const newKdf = crypto.selectKdfParams()
     const newSalt = crypto.randomBytes(16)
     const newKek = await crypto.deriveKek(newPassword, newSalt, newKdf)
@@ -295,7 +311,9 @@ export class VaultService {
     if (typeof kdf.iterations === 'string') {
       kdf.iterations = parseInt(kdf.iterations, 10) || PBKDF2_DEFAULT_ITER_FALLBACK
     }
-    return crypto.verifyMasterPassword(password, salt, auth.verifier, kdf)
+    const ok = await crypto.verifyMasterPassword(password, salt, auth.verifier, kdf)
+    dbg('vault', 'verifyPassword ok=', ok)
+    return ok
   }
 
   /** 获取内存中的 SM2 私钥（十六进制）。保留的信封加密能力（当前无云同步功能，仅测试覆盖）。未解锁返回 null。 */
@@ -460,6 +478,7 @@ export class VaultService {
    */
   async addEntry(input) {
     const s = this._requireSession()
+    dbg('vault', 'addEntry type=', input.type, 'title=', input.title)
     const {
       type = 'account',
       title,
@@ -516,10 +535,14 @@ export class VaultService {
 
   /** 更新条目（合并明文后重新加密，版本号 +1）。 */
   async updateEntry(id, patch) {
+    dbg('vault', 'updateEntry id=', id)
     const s = this._requireSession()
     const entries = await this._readEntries()
     const idx = entries.findIndex((e) => e.id === id)
-    if (idx < 0) throw new Error('条目不存在')
+    if (idx < 0) {
+      dbgErr('vault', 'updateEntry 失败: 条目不存在', id)
+      throw new Error('条目不存在')
+    }
     const record = entries[idx]
     if (record.deletedAt) throw new Error('回收站条目不可编辑，请先恢复')
 
@@ -563,10 +586,14 @@ export class VaultService {
 
   /** 解密单个条目明文（仅在内存中持有，调用方负责用完即清）。 */
   async getEntry(id) {
+    dbg('vault', 'getEntry id=', id)
     const s = this._requireSession()
     const entries = await this._readEntries()
     const record = entries.find((e) => e.id === id)
-    if (!record) throw new Error('条目不存在')
+    if (!record) {
+      dbgErr('vault', 'getEntry 失败: 条目不存在', id)
+      throw new Error('条目不存在')
+    }
     const plain = await crypto.decryptEntry(record.encryptedPayload, s.vekMaterial)
     return {
       id: record.id,
@@ -603,6 +630,7 @@ export class VaultService {
    * @param {object} opts {includeDeleted, categoryName, favoriteOnly, search, mask}
    */
   async listEntries(opts = {}) {
+    dbg('vault', 'listEntries opts=', JSON.stringify({ ...opts, search: opts.search ? '***' : '' }))
     const s = this._requireSession()
     const { includeDeleted = false, categoryName, favoriteOnly = false, search = '', mask = true, excludeTypes = [] } = opts
     const entries = await this._readEntries()
@@ -657,6 +685,7 @@ export class VaultService {
       })
     }
     out.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
+    dbg('vault', 'listEntries 返回条数=', out.length, '解密失败跳过=', decryptFailures)
     return out
   }
 
@@ -667,9 +696,13 @@ export class VaultService {
 
   /** 软删除（进回收站）。 */
   async deleteEntry(id) {
+    dbg('vault', 'deleteEntry id=', id)
     const entries = await this._readEntries()
     const rec = entries.find((e) => e.id === id)
-    if (!rec) throw new Error('条目不存在')
+    if (!rec) {
+      dbgErr('vault', 'deleteEntry 失败: 条目不存在', id)
+      throw new Error('条目不存在')
+    }
     rec.deletedAt = new Date().toISOString()
     rec.updatedAt = rec.deletedAt
     rec.version = (rec.version || 0) + 1
@@ -867,6 +900,7 @@ export class VaultService {
       count: g.count,
       entries: g.entries,
     }))
+    dbg('vault', 'healthCheck 完成 total=', entries.length - skipped, 'weak=', weak.length, 'dupGroups=', groupCount, 'skipped=', skipped)
     return {
       total: entries.length - skipped,
       weakCount: weak.length,
@@ -881,6 +915,7 @@ export class VaultService {
 
   /** 加密导出（备份）.enc：以 VEK 加密完整保险库快照（PRD §5.19）。 */
   async exportVault(fileName = 'vault-backup') {
+    dbg('vault', 'exportVault 开始')
     const s = this._requireSession()
     const snapshot = {
       entries: await this._readEntries(),
@@ -889,6 +924,7 @@ export class VaultService {
       exportedAt: new Date().toISOString(),
     }
     const payload = await crypto.encryptEntry(snapshot, s.vekMaterial)
+    dbg('vault', 'exportVault 完成, 条目数=', snapshot.entries.length)
     return { fileName, payload, note: '需主密码（VEK）方可解密恢复' }
   }
 
@@ -899,6 +935,7 @@ export class VaultService {
    *  - 分类/标签：按 id 合并，远程覆盖本地同名字段；系统「未分类」始终保留
    */
   async importVault(payload) {
+    dbg('vault', 'importVault 开始')
     const s = this._requireSession()
     const snapshot = await crypto.decryptEntry(payload, s.vekMaterial)
     const localEntries = await this._readEntries()

@@ -32,6 +32,7 @@ import {
 } from '../core/crypto.js'
 import { pickFileViaSAF } from '../utils/fileIO.js'
 import { getErrMsg } from '../utils/error.js'
+import { dbg, dbgErr } from '../utils/debug.js'
 
 const META_KEY = 'pm_file_vault_meta'
 
@@ -64,11 +65,13 @@ function requireVek() {
 
 export function listFiles() {
   const meta = getMeta()
+  dbg('fileVault', 'listFiles 数量=', meta.length)
   meta.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
   return meta
 }
 
 export async function addFile({ name, size, type, base64Content }) {
+  dbg('fileVault', 'addFile name=', name, 'size=', size, 'type=', type, 'base64Len=', base64Content ? base64Content.length : 0)
   if (!name || !base64Content) throw new Error('文件信息不完整')
   const { kAes } = requireVek()
   const plain = b64ToBytes(base64Content)
@@ -90,14 +93,17 @@ export async function addFile({ name, size, type, base64Content }) {
   setMeta(meta)
   try {
     uni.setStorageSync('pm_file_vault_data_' + id, encryptedB64)
+    dbg('fileVault', 'addFile 写入成功 id=', id)
   } catch (e) {
     setMeta(meta.filter((f) => f.id !== id))
+    dbgErr('fileVault', 'addFile 写入失败:', e.message)
     throw new Error('文件存储失败：' + e.message)
   }
   return record
 }
 
 export async function deleteFile(id) {
+  dbg('fileVault', 'deleteFile id=', id)
   const meta = getMeta()
   const next = meta.filter((f) => f.id !== id)
   setMeta(next)
@@ -110,12 +116,20 @@ export async function getDecryptedBytes(id) {
   const { kAes } = requireVek()
   const meta = getMeta()
   const record = meta.find((f) => f.id === id)
-  if (!record) throw new Error('文件不存在')
+  if (!record) {
+    dbgErr('fileVault', 'getDecryptedBytes 文件不存在 id=', id)
+    throw new Error('文件不存在')
+  }
   const encryptedB64 = uni.getStorageSync('pm_file_vault_data_' + id)
-  if (!encryptedB64) throw new Error('文件内容缺失')
+  if (!encryptedB64) {
+    dbgErr('fileVault', 'getDecryptedBytes 内容缺失 id=', id)
+    throw new Error('文件内容缺失')
+  }
   const cipher = b64ToBytes(encryptedB64)
   const nonce = b64ToBytes(record.nonce)
-  return aesGcmDecrypt(cipher, kAes, nonce)
+  const bytes = await aesGcmDecrypt(cipher, kAes, nonce)
+  dbg('fileVault', 'getDecryptedBytes 成功 id=', id, 'bytesLen=', bytes.length)
+  return bytes
 }
 
 export async function getDecryptedBase64(id) {

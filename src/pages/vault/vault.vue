@@ -28,6 +28,7 @@ import { setClipboardWithAutoClear } from '@/core/clipboard.js'
 import { requireUnlocked } from '@/utils/guard.js'
 import { goDetail } from '@/utils/nav.js'
 import { toast, toastSuccess, toastError } from '@/utils/ui.js'
+import { dbg, dbgErr } from '@/utils/debug.js'
 
 const entries = ref([])
 const categories = ref([])
@@ -43,12 +44,13 @@ function focusSearch() {
 const catTabs = computed(() => ['全部', ...categories.value.map((c) => c.name).filter((n) => n !== '未分类')])
 
 async function load() {
+  dbg('vault', 'load 开始')
   if (!requireUnlocked()) return
   try {
     categories.value = await vault.listCategories()
     await refresh()
   } catch (e) {
-    console.error('[vault] 加载失败:', e)
+    dbgErr('vault', 'load 失败:', e.message)
     toast('加载失败: ')
   }
 }
@@ -56,13 +58,15 @@ async function load() {
 async function refresh() {
   try {
     const cat = activeCat.value === '全部' ? undefined : activeCat.value
+    dbg('vault', 'refresh cat=', cat, 'search=', keyword.value ? '***' : '')
     const result = await vault.listEntries({ categoryName: cat, search: keyword.value, excludeTypes: ['totp'] })
     entries.value = result.map((e) => ({
       ...e,
       iconText: getIconText(e.title),
     }))
+    dbg('vault', 'refresh 返回条数=', entries.value.length)
   } catch (e) {
-    console.error('[vault] 刷新列表失败:', e)
+    dbgErr('vault', 'refresh 失败:', e.message)
     toast('刷新失败: ')
   }
 }
@@ -74,6 +78,7 @@ function getIconText(title) {
 }
 
 function onEntryUpdated() {
+  dbg('vault', 'onEntryUpdated 事件触发')
   refresh()
 }
 onLoad(() => {
@@ -107,6 +112,7 @@ function addEntry() {
 }
 
 async function copyAccount(item) {
+  dbg('vault', 'copyAccount id=', item.id)
   try {
     const detail = await vault.getEntry(item.id)
     if (detail.account) {
@@ -120,6 +126,7 @@ async function copyAccount(item) {
 }
 
 async function copyPassword(item) {
+  dbg('vault', 'copyPassword id=', item.id)
   try {
     const detail = await vault.getEntry(item.id)
     if (detail.password) {
@@ -137,6 +144,7 @@ function setClipboard(data, title) {
 }
 
 function onLongPress(item) {
+  dbg('vault', 'onLongPress id=', item.id, 'title=', item.title)
   // 长按条目弹删除确认框，避免触发点击打开详情
   pendingDelete.value = item
   deleteVisible.value = true
@@ -149,6 +157,7 @@ async function onDeleteConfirm() {
   deleteVisible.value = false
   const item = pendingDelete.value
   if (!item) return
+  dbg('vault', 'onDeleteConfirm id=', item.id)
   try {
     await vault.deleteEntry(item.id)
     toastSuccess('已删除')

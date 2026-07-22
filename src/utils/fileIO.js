@@ -22,6 +22,7 @@
 
 import { vault } from '@/services/appVault.js'
 import { getErrMsg } from '@/utils/error.js'
+import { dbg, dbgErr } from './debug.js'
 
 /**
  * 导出文本为文件。
@@ -170,6 +171,7 @@ function createJavaByteArray(size) {
 export function saveTextFileViaSAF(fileName, text, mimeType = 'text/plain') {
   // #ifdef APP-PLUS
   return new Promise((resolve, reject) => {
+    dbg('fileIO', 'saveTextFileViaSAF 开始 fileName=', fileName, 'mime=', mimeType, 'textLen=', text ? text.length : 0)
     if (plus.os.name !== 'Android') {
       return reject(new Error('系统另存为当前仅支持 Android'))
     }
@@ -248,6 +250,7 @@ export function saveTextFileViaSAF(fileName, text, mimeType = 'text/plain') {
 export function pickFileViaSAF(mimeType = '*/*') {
   // #ifdef APP-PLUS
   return new Promise((resolve, reject) => {
+    dbg('fileIO', 'pickFileViaSAF 开始 mimeType=', mimeType)
     if (plus.os.name !== 'Android') {
       return reject(new Error('系统文件选择当前仅支持 Android'))
     }
@@ -317,6 +320,7 @@ export function pickFileViaSAF(mimeType = '*/*') {
           baos.close()
           const base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
 
+          dbg('fileIO', 'pickFileViaSAF 成功 name=', name, 'size=', size || bytes.length, 'type=', resolver.getType(uri) || mimeType, 'base64Len=', base64.length)
           resolve({
             name: name || 'unknown',
             size: size || bytes.length,

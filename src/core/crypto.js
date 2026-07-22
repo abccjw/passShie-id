@@ -37,6 +37,7 @@ import { gcm as nobleGcm } from '@noble/ciphers/aes'
 
 // 懒加载 TextEncoder/TextDecoder：App（app-plus）原生引擎在模块顶层执行时未必已注入垫片，
 // 这些对象被 @noble/* 与 crypto.js 内部函数使用时再实例化即可避免启动崩溃。
+import { dbg, dbgErr } from '../utils/debug.js'
 let _enc = null
 let _dec = null
 function getEncoder() {
@@ -157,8 +158,12 @@ export function setRandomBytesProvider(fn) {
  *  4) 上述皆无 → 显式抛错（fail-secure），提示按 PRD §7 注入原生加密桥或 setRandomBytesProvider。
  */
 export function randomBytes(n) {
-  if (_randomBytesProvider) return _randomBytesProvider(n)
+  if (_randomBytesProvider) {
+    dbg('crypto', 'randomBytes 使用注入式 Provider, n=', n)
+    return _randomBytesProvider(n)
+  }
   if (globalThis.crypto && globalThis.crypto.getRandomValues) {
+    dbg('crypto', 'randomBytes 源=WebCrypto/Node getRandomValues, n=', n)
     const a = new Uint8Array(n)
     globalThis.crypto.getRandomValues(a)
     return a
@@ -283,11 +288,13 @@ export function splitVek(vekMaterial) {
 export async function encryptEntry(plainObj, vekMaterial) {
   const { kAes, kSm4 } = splitVek(vekMaterial)
   const pt = utf8ToBytes(JSON.stringify(plainObj))
+  dbg('crypto', 'encryptEntry 明文长度=', pt.length)
   const aesNonce = randomBytes(12)
   const layer1 = await aesGcmEncrypt(pt, kAes, aesNonce) // 含 16 字节 GCM 标签
   const sm4Nonce = randomBytes(16)
   const layer2 = sm4Ctr(bytesToHex(kSm4), sm4Nonce, layer1)
   const tag = hmacSm3(kSm4, concatBytes(sm4Nonce, layer2))
+  dbg('crypto', 'encryptEntry 完成, 密文长度=', layer2.length)
   return {
     v: 1,
     aesNonce: bytesToB64(aesNonce),
@@ -306,7 +313,7 @@ export async function decryptEntry(payload, vekMaterial) {
   const expected = hmacSm3(kSm4, concatBytes(sm4Nonce, layer2))
   const provided = b64ToBytes(payload.sm4Tag)
   if (!constantTimeEqual(expected, provided)) {
-    console.error('[crypto] decryptEntry => SM4 标签校验失败！sm4NonceLen=', sm4Nonce.length, 'ctLen=', layer2.length, 'tagLen=', provided.length)
+    dbgErr('crypto', 'decryptEntry => SM4 标签校验失败！sm4NonceLen=', sm4Nonce.length, 'ctLen=', layer2.length, 'tagLen=', provided.length)
     throw new Error('SM4 认证标签校验失败（疑似密文被篡改）')
   }
   const layer1 = sm4Ctr(bytesToHex(kSm4), sm4Nonce, layer2)
@@ -315,9 +322,10 @@ export async function decryptEntry(payload, vekMaterial) {
   try {
     pt = await aesGcmDecrypt(layer1, kAes, aesNonce)
   } catch (e) {
-    console.error('[crypto] decryptEntry => AES-GCM 解密失败！layer1Len=', layer1.length, 'aesNonceLen=', aesNonce.length)
+    dbgErr('crypto', 'decryptEntry => AES-GCM 解密失败！layer1Len=', layer1.length, 'aesNonceLen=', aesNonce.length)
     throw new Error('AES-GCM 解密失败（密钥错误或密文损坏）')
   }
+  dbg('crypto', 'decryptEntry 完成, 明文长度=', pt.length)
   return JSON.parse(bytesToUtf8(pt))
 }
 
@@ -361,6 +369,7 @@ export async function deriveKek(password, saltBytes, opts = { kdf: KDF.PBKDF2, i
     const m = opts.m || 32768
     const p = opts.p || 1
     const t = opts.t || 3
+    dbg('crypto', 'deriveKek kdf=argon2id m=', m, 'p=', p, 't=', t)
     return argon2id(pwBytes, saltBytes, { p, m, t, length: 32 })
   }
   // PBKDF2（WebCrypto 或 noble）
@@ -369,6 +378,7 @@ export async function deriveKek(password, saltBytes, opts = { kdf: KDF.PBKDF2, i
   // 或返回不一致的派生结果，导致 setup 与 unlock 的 verifier 不匹配。
   // 因此 App 端强制使用 @noble/hashes 纯 JS 实现；H5/浏览器仍优先使用 WebCrypto。
   if (!isAppRuntime() && hasWebCrypto()) {
+    dbg('crypto', 'deriveKek 后端=WebCrypto PBKDF2, iterations=', iter, 'saltLen=', saltBytes.length)
     const imported = await globalThis.crypto.subtle.importKey('raw', pwBytes, 'PBKDF2', false, ['deriveBits'])
     const bits = await globalThis.crypto.subtle.deriveBits(
       { name: 'PBKDF2', hash: 'SHA-256', salt: saltBytes, iterations: iter },
@@ -377,6 +387,7 @@ export async function deriveKek(password, saltBytes, opts = { kdf: KDF.PBKDF2, i
     )
     return new Uint8Array(bits)
   }
+  dbg('crypto', 'deriveKek 后端=noble PBKDF2, iterations=', iter, 'saltLen=', saltBytes.length)
   return pbkdf2(nobleSha256, pwBytes, saltBytes, { c: iter, dkLen: 32 })
 }
 
@@ -399,7 +410,9 @@ export async function deriveVerifier(password, saltBytes, opts) {
 export async function verifyMasterPasswordAndDerive(password, saltBytes, verifier, opts) {
   const kek = await deriveKek(password, saltBytes, opts)
   const computed = verifierFromKek(kek)
-  return { kek, ok: constantTimeEqual(b64ToBytes(computed), b64ToBytes(verifier)) }
+  const ok = constantTimeEqual(b64ToBytes(computed), b64ToBytes(verifier))
+  dbg('crypto', 'verifyMasterPasswordAndDerive ok=', ok)
+  return { kek, ok }
 }
 
 export async function verifyMasterPassword(password, saltBytes, verifier, opts) {
@@ -412,6 +425,7 @@ export async function verifyMasterPassword(password, saltBytes, verifier, opts) 
 export async function wrapVek(vekMaterial, kek) {
   const nonce = randomBytes(12)
   const ct = await aesGcmEncrypt(vekMaterial, kek, nonce)
+  dbg('crypto', 'wrapVek 完成, vekLen=', vekMaterial.length)
   return { wrapped: bytesToB64(ct), nonce: bytesToB64(nonce) }
 }
 
@@ -420,9 +434,10 @@ export async function unwrapVek(wrappedObj, kek) {
   const nonce = b64ToBytes(wrappedObj.nonce)
   try {
     const out = await aesGcmDecrypt(ct, kek, nonce)
+    dbg('crypto', 'unwrapVek 成功, vekLen=', out.length)
     return out
   } catch (e) {
-    console.error('[crypto] unwrapVek => 失败！ctLen=', ct.length, 'nonceLen=', nonce.length, 'msg=', e.message)
+    dbgErr('crypto', 'unwrapVek 失败！ctLen=', ct.length, 'nonceLen=', nonce.length, 'msg=', e.message)
     throw e
   }
 }

@@ -17,6 +17,8 @@
  * 记录关键安全事件：解锁、修改主密码、导出备份等。仅存储本地，不上传。
  */
 
+import { dbg } from '../utils/debug.js'
+
 const STORAGE_KEY = 'pm_audit_log'
 const MAX_LOGS = 100
 
@@ -61,6 +63,7 @@ export function getAuditLogs() {
 
 export function addAuditLog(type, status = 'success') {
   const meta = TYPE_MAP[type] || { title: '未知操作', icon: 'tips' }
+  dbg('auditLog', 'addAuditLog type=', type, 'status=', status)
   const logs = getAuditLogs()
   const entry = {
     id: generateId(),
@@ -81,6 +84,7 @@ export function addAuditLog(type, status = 'success') {
 }
 
 export function clearAuditLogs() {
+  dbg('auditLog', 'clearAuditLogs')
   try {
     uni.removeStorageSync(STORAGE_KEY)
   } catch (e) {

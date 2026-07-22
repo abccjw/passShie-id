@@ -25,6 +25,7 @@ import { requireUnlocked } from '@/utils/guard.js'
 import { vault } from '@/services/appVault.js'
 import { goBack } from '@/utils/nav.js'
 import { useStatusBarHeight, toastSuccess, toast } from '@/utils/ui.js'
+import { dbg } from '@/utils/debug.js'
 
 const logs = ref([])
 const { statusBarHeight } = useStatusBarHeight()
@@ -32,6 +33,7 @@ const { statusBarHeight } = useStatusBarHeight()
 onShow(() => {
   if (!requireUnlocked()) return
   logs.value = getAuditLogs()
+  dbg('audit-log', 'onShow 日志条数=', logs.value.length)
 })
 
 /* --------------------------- 清空全部审计日志 --------------------------- */
@@ -54,6 +56,7 @@ function askClear() {
     toast('暂无审计日志可清空')
     return
   }
+  dbg('audit-log', 'askClear 开始, 日志条数=', logs.value.length)
   clearVisible.value = true
   clearPwd.value = ''
   showClearPwd.value = false
@@ -74,14 +77,19 @@ const clearConfirmBtn = computed(() => ({
 }))
 
 async function confirmClear() {
-  if (clearCountdown.value > 0) return
+  if (clearCountdown.value > 0) {
+    dbg('audit-log', 'confirmClear 拦截: 倒计时未结束', clearCountdown.value)
+    return
+  }
   if (!clearPwd.value) {
     clearError.value = '请输入主密码'
     return
   }
+  dbg('audit-log', 'confirmClear 校验主密码...')
   try {
     const ok = await vault.verifyPassword(clearPwd.value)
     if (!ok) {
+      dbg('audit-log', 'confirmClear 主密码错误')
       clearError.value = '主密码错误'
       return
     }
@@ -89,6 +97,7 @@ async function confirmClear() {
     logs.value = []
     clearVisible.value = false
     clearClearTimer()
+    dbg('audit-log', 'confirmClear 已清空')
     toastSuccess('已清空全部审计日志')
   } catch (e) {
     clearError.value = e.message || '清空失败'

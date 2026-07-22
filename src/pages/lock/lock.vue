@@ -24,6 +24,8 @@ const showPwd = ref(false)
 const error = ref('')
 const biometricAvailable = ref(false)
 const biometricEnabled = ref(false)
+// 临时调试信息（排查生物识别按钮不显示，确认根因后移除）
+const debugInfo = ref('')
 
 // 是否具备原生指纹识别能力（plus.fingerprint）
 function hasFingerprintApi() {
@@ -35,25 +37,48 @@ function hasFingerprintApi() {
 function checkBiometric(suppressAuto = false) {
   // #ifdef APP-PLUS
   try {
+    const lines = []
+    lines.push('[lock][bio] === checkBiometric ===')
+    lines.push('typeof plus = ' + (typeof plus))
+    lines.push('hasFingerprintApi = ' + hasFingerprintApi())
     if (hasFingerprintApi()) {
       const fp = plus.fingerprint
-      // 设备支持指纹 且 已录入指纹，二者同时满足即视为可用。
-      // 注意：不依赖 isKeyguardSecure() —— 该 API 在部分设备/调试基座上会误报 false，
-      // 导致可用设备被错误隐藏按钮（已用真机日志确认：plus.fingerprint 真实方法含 isEnrolledFingerprints，
-      // 而 isKeyguardSecure 在用户真机返回 false）。仅以 isSupport + isEnrolledFingerprints 判定。
-      const supportOk = typeof fp.isSupport !== 'function' ? true : fp.isSupport()
-      const enrolledOk = typeof fp.isEnrolledFingerprints !== 'function' ? true : fp.isEnrolledFingerprints()
-      biometricAvailable.value = supportOk && enrolledOk
+      lines.push('plus.fingerprint keys = ' + (fp ? Object.keys(fp).join(',') : 'null'))
+      // 设备支持指纹（isSupport）即视为可用；不再硬卡 isEnrolledFingerprints ——
+      // 该 API 在部分调试基座/真机上会误报 false，导致可用设备被错误隐藏按钮。
+      // 若实际未录入指纹，authenticate() 会以错误码 3（未录入）优雅提示，不会崩。
+      let supportOk = true
+      let enrolledReal = 'n/a'
+      try {
+        supportOk = typeof fp.isSupport !== 'function' ? true : fp.isSupport()
+        lines.push('isSupport() = ' + supportOk)
+      } catch (e) { lines.push('isSupport() EXC: ' + e.message); supportOk = true }
+      try {
+        enrolledReal = typeof fp.isEnrolledFingerprints !== 'function' ? '(no api)' : fp.isEnrolledFingerprints()
+        lines.push('isEnrolledFingerprints() = ' + enrolledReal)
+      } catch (e) { lines.push('isEnrolledFingerprints() EXC: ' + e.message) }
+      // 关键：只依赖 hasFingerprintApi && isSupport 来决定按钮是否可见
+      biometricAvailable.value = hasFingerprintApi() && supportOk
     } else {
       biometricAvailable.value = false
     }
     biometricEnabled.value = isBiometricEnabled()
+    const showButton = biometricAvailable.value && biometricEnabled.value
+    lines.push('biometricAvailable = ' + biometricAvailable.value)
+    lines.push('biometricEnabled = ' + biometricEnabled.value)
+    lines.push('showButton = ' + showButton)
+    const dbg = lines.join('\n')
+    debugInfo.value = dbg
+    console.log(dbg)
     if (biometricAvailable.value && biometricEnabled.value && !suppressAuto) {
       useBiometric()
     }
   } catch (e) {
     biometricAvailable.value = false
     biometricEnabled.value = false
+    const msg = '[lock][bio] checkBiometric EXC: ' + (e && e.message)
+    debugInfo.value = msg
+    console.error(msg)
   }
   // #endif
 }
@@ -200,6 +225,9 @@ function onBioSuccess() {
 function onBioError(e) {
   closeBioWaiting()
   const code = e && e.code
+  // 调试：把认证失败的错误码回显到面板，便于排查
+  debugInfo.value += '\n[bio][error] code=' + code + ' msg=' + ((e && (e.message || e.errMsg)) || '')
+  console.error('[lock][bio] authenticate error code=' + code + ' msg=' + ((e && (e.message || e.errMsg)) || ''))
   // 用户取消（返回/关闭等待框）：静默，退回主密码输入
   if (code === 6) return
   // 指纹不匹配：可重试
@@ -298,6 +326,11 @@ async function tryBiometricUnlock() {
 
       <!-- 底部提示 -->
       <view class="hint">主密码遗忘后不可找回，请妥善保存加密导出或恢复短语</view>
+
+      <!-- 临时调试面板：排查生物识别按钮不显示（确认根因后移除） -->
+      <view v-if="debugInfo" class="debug-panel">
+        <text class="debug-text">{{ debugInfo }}</text>
+      </view>
 
       <t-dialog
         :visible="resetVisible"
@@ -466,5 +499,26 @@ async function tryBiometricUnlock() {
   color: #999999;
   text-align: center;
   line-height: 1.5;
+}
+
+.debug-panel {
+  position: fixed;
+  left: 16rpx;
+  right: 16rpx;
+  bottom: 16rpx;
+  max-height: 360rpx;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.82);
+  color: #4ee24e;
+  font-size: 20rpx;
+  line-height: 1.5;
+  padding: 16rpx 20rpx;
+  border-radius: 12rpx;
+  z-index: 9999;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.debug-text {
+  font-family: monospace;
 }
 </style>
