@@ -42,7 +42,7 @@ async function save() {
   error.value = ''
   if (!oldPwd.value) { error.value = '请输入旧主密码'; return }
   if (!newPwd.value) { error.value = '请输入新主密码'; return }
-  if (newPwd.value.length < 12) { error.value = '新主密码长度需 ≥ 12 位'; return }
+  if (newPwd.value.length < 3) { error.value = '新主密码长度需 ≥ 3 位'; return }
   if (newPwd.value !== confirmPwd.value) { error.value = '两次输入的新主密码不一致'; return }
   if (newPwd.value === oldPwd.value) { error.value = '新主密码不能与旧主密码相同'; return }
   saving.value = true
@@ -83,7 +83,7 @@ async function save() {
       </view>
       <view class="form-row">
         <text class="form-label">新主密码</text>
-        <input class="form-input" :password="!showNew" v-model="newPwd" placeholder="长度 ≥ 12，建议含大小写+数字+符号" />
+        <input class="form-input" :password="!showNew" v-model="newPwd" placeholder="长度 ≥ 3，建议含大小写+数字+符号" />
         <view class="form-action" @click="showNew = !showNew">
           <t-icon :name="showNew ? 'browse' : 'browse-off'" size="36rpx" color="#18191C" />
         </view>
