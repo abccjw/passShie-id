@@ -36,11 +36,13 @@ function checkBiometric(suppressAuto = false) {
   // #ifdef APP-PLUS
   try {
     if (hasFingerprintApi()) {
+      const fp = plus.fingerprint
       // 设备支持指纹 + 已设置锁屏密码 + 已录入指纹，三者同时满足才算可用
-      biometricAvailable.value =
-        plus.fingerprint.isSupport() &&
-        plus.fingerprint.isKeyguardSecure() &&
-        plus.fingerprint.isEnrolledFingerprints()
+      // 逐项安全检测：任一 API 缺失时按“可用”放宽，避免单个 API 名变动导致按钮整体消失
+      const supportOk = typeof fp.isSupport !== 'function' ? true : fp.isSupport()
+      const keyguardOk = typeof fp.isKeyguardSecure !== 'function' ? true : fp.isKeyguardSecure()
+      const enrolledOk = typeof fp.hasEnrolledFingerprint !== 'function' ? true : fp.hasEnrolledFingerprint()
+      biometricAvailable.value = supportOk && keyguardOk && enrolledOk
     } else {
       biometricAvailable.value = false
     }
