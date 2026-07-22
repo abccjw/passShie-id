@@ -24,37 +24,36 @@ const showPwd = ref(false)
 const error = ref('')
 const biometricAvailable = ref(false)
 const biometricEnabled = ref(false)
-const supportMode = ref([])
+
+// 是否具备原生指纹识别能力（plus.fingerprint）
+function hasFingerprintApi() {
+  return typeof plus !== 'undefined' && !!plus.fingerprint
+}
 
 // 检查设备是否支持生物识别；若用户已开启生物识别，则在进入时自动弹出识别
 // suppressAuto=true（手动「立即锁定」）时只展示按钮、不自动弹出识别
 function checkBiometric(suppressAuto = false) {
   // #ifdef APP-PLUS
   try {
-    if (uni.checkIsSupportSoterAuthentication) {
-      uni.checkIsSupportSoterAuthentication({
-        success(res) {
-          biometricAvailable.value = !!(res.supportMode && res.supportMode.length > 0)
-          supportMode.value = res.supportMode || []
-          // 按钮/自动弹窗仅在「设备支持 且 用户已开启」时生效
-          biometricEnabled.value = isBiometricEnabled()
-          // 已开启生物识别：进入默认先让用户输入生物特征；取消则由密码输入框兜底
-          // 手动「立即锁定」场景不自动弹出，但下方按钮仍可用，供用户手动触发
-          if (biometricAvailable.value && biometricEnabled.value && !suppressAuto) {
-            useBiometric()
-          }
-        },
-        fail() {
-          biometricAvailable.value = false
-          biometricEnabled.value = false
-          supportMode.value = []
-        },
-      })
+    if (hasFingerprintApi()) {
+      // 设备支持指纹 + 已设置锁屏密码 + 已录入指纹，三者同时满足才算可用
+      biometricAvailable.value =
+        plus.fingerprint.isSupport() &&
+        plus.fingerprint.isKeyguardSecure() &&
+        plus.fingerprint.isEnrolledFingerprints()
+    } else {
+      biometricAvailable.value = false
+    }
+    // 按钮/自动弹窗仅在「设备支持 且 用户已开启」时生效
+    biometricEnabled.value = isBiometricEnabled()
+    // 已开启生物识别：进入默认先让用户输入生物特征；取消则由密码输入框兜底
+    // 手动「立即锁定」场景不自动弹出，但下方按钮仍可用，供用户手动触发
+    if (biometricAvailable.value && biometricEnabled.value && !suppressAuto) {
+      useBiometric()
     }
   } catch (e) {
     biometricAvailable.value = false
     biometricEnabled.value = false
-    supportMode.value = []
   }
   // #endif
 }
@@ -152,9 +151,20 @@ function closeReset() {
 onUnmounted(clearResetTimer)
 
 
+let bioWaiting = null
+
+function closeBioWaiting() {
+  if (bioWaiting) {
+    try {
+      bioWaiting.close()
+    } catch (e) {}
+    bioWaiting = null
+  }
+}
+
 function useBiometric() {
   // #ifdef APP-PLUS
-  if (!biometricAvailable.value) {
+  if (!hasFingerprintApi() || !biometricAvailable.value) {
     toast('当前设备不支持生物识别')
     return
   }
@@ -162,32 +172,57 @@ function useBiometric() {
     toast('请先在「我的」中开启生物识别')
     return
   }
-  // 优先使用设备实际支持的识别方式（指纹 / 面容），未探测到则回退指纹
-  const modes = supportMode.value && supportMode.value.length ? supportMode.value : ['fingerPrint']
-  uni.startSoterAuthentication({
-    requestAuthModes: modes,
-    challenge: String(Date.now()),
-    authContent: '使用生物识别解锁保险库',
-    success(soterRes) {
-      if (soterRes.errCode === 0) {
-        tryBiometricUnlock()
-      } else {
-        toast('验证失败')
-      }
-    },
-    fail(err) {
-      // 用户主动取消（返回/点遮罩）时静默；其余情况给出提示，避免「无反应」
-      const msg = (err && (err.errMsg || err.message)) || ''
-      const isCancel = /取消|cancel|Cancel/.test(msg)
-      if (!isCancel) {
-        toast('生物识别不可用，请使用主密码解锁')
-      }
-    },
+  const fp = plus.fingerprint
+  fp.authenticate(onBioSuccess, onBioError, {
+    message: '使用生物识别解锁保险库',
   })
+  // Android 端无系统指纹 UI，需自定义等待框，并提供关闭入口（关闭即取消识别，退回主密码）
+  if (plus.os.name === 'Android') {
+    bioWaiting = plus.nativeUI.showWaiting('请验证指纹', { padlock: true })
+    bioWaiting.onclose = () => {
+      bioWaiting = null
+      try {
+        fp.cancel()
+      } catch (e) {}
+    }
+  }
   // #endif
   // #ifndef APP-PLUS
   toast('仅 App 端支持生物识别')
   // #endif
+}
+
+function onBioSuccess() {
+  closeBioWaiting()
+  tryBiometricUnlock()
+}
+
+function onBioError(e) {
+  closeBioWaiting()
+  const code = e && e.code
+  // 用户取消（返回/关闭等待框）：静默，退回主密码输入
+  if (code === 6) return
+  // 指纹不匹配：可重试
+  if (code === 4) {
+    toast('指纹不匹配，请重试')
+    return
+  }
+  // 失败次数超限：系统会临时锁定，引导用主密码
+  if (code === 5) {
+    toast('指纹验证次数超限，请使用主密码解锁')
+    return
+  }
+  // 设备未设置锁屏密码
+  if (code === 2) {
+    toast('设备未设置锁屏密码，无法使用生物识别')
+    return
+  }
+  // 未录入指纹
+  if (code === 3) {
+    toast('未录入指纹，请先在系统设置中录入')
+    return
+  }
+  toast('生物识别不可用，请使用主密码解锁')
 }
 
 async function tryBiometricUnlock() {
