@@ -23,6 +23,7 @@ const pwd = ref('')
 const showPwd = ref(false)
 const error = ref('')
 const biometricAvailable = ref(false)
+const biometricEnabled = ref(false)
 const supportMode = ref([])
 
 // 检查设备是否支持生物识别；若用户已开启生物识别，则在进入时自动弹出识别
@@ -35,20 +36,24 @@ function checkBiometric(suppressAuto = false) {
         success(res) {
           biometricAvailable.value = !!(res.supportMode && res.supportMode.length > 0)
           supportMode.value = res.supportMode || []
+          // 按钮/自动弹窗仅在「设备支持 且 用户已开启」时生效
+          biometricEnabled.value = isBiometricEnabled()
           // 已开启生物识别：进入默认先让用户输入生物特征；取消则由密码输入框兜底
           // 手动「立即锁定」场景不自动弹出，但下方按钮仍可用，供用户手动触发
-          if (biometricAvailable.value && isBiometricEnabled() && !suppressAuto) {
+          if (biometricAvailable.value && biometricEnabled.value && !suppressAuto) {
             useBiometric()
           }
         },
         fail() {
           biometricAvailable.value = false
+          biometricEnabled.value = false
           supportMode.value = []
         },
       })
     }
   } catch (e) {
     biometricAvailable.value = false
+    biometricEnabled.value = false
     supportMode.value = []
   }
   // #endif
@@ -153,6 +158,10 @@ function useBiometric() {
     toast('当前设备不支持生物识别')
     return
   }
+  if (!isBiometricEnabled()) {
+    toast('请先在「我的」中开启生物识别')
+    return
+  }
   // 优先使用设备实际支持的识别方式（指纹 / 面容），未探测到则回退指纹
   const modes = supportMode.value && supportMode.value.length ? supportMode.value : ['fingerPrint']
   uni.startSoterAuthentication({
@@ -166,8 +175,13 @@ function useBiometric() {
         toast('验证失败')
       }
     },
-    fail() {
-      // 用户取消或验证失败：静默处理，页面已显示密码输入框作为兜底
+    fail(err) {
+      // 用户主动取消（返回/点遮罩）时静默；其余情况给出提示，避免「无反应」
+      const msg = (err && (err.errMsg || err.message)) || ''
+      const isCancel = /取消|cancel|Cancel/.test(msg)
+      if (!isCancel) {
+        toast('生物识别不可用，请使用主密码解锁')
+      }
     },
   })
   // #endif
@@ -229,9 +243,9 @@ async function tryBiometricUnlock() {
       <!-- 解锁按钮 -->
       <button class="unlock-btn" @click="unlock">解锁</button>
 
-      <!-- 生物识别解锁按钮（与解锁按钮同款，放在其下方） -->
+      <!-- 生物识别解锁按钮：仅在设备支持且用户已开启时显示 -->
       <t-button
-        v-if="biometricAvailable"
+        v-if="biometricAvailable && biometricEnabled"
         theme="default"
         block
         size="large"
