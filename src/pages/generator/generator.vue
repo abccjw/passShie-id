@@ -19,7 +19,7 @@
  *  - 基于 crypto 安全随机源生成高强度密码（可选长度/字符类/排除易混淆字符），实时展示强度。
  *  - mode=select 时供编辑页调用：生成后经 uni.$emit('passwordGenerated') 回传父页面并自动返回。
  */
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onUnmounted } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import {
   generatePassword,
@@ -65,14 +65,20 @@ function saveSettingsDebounced() {
   }, 300)
 }
 
-watch(
-  () => ({ ...settings.value }),
-  () => {
-    generate()
-    saveSettingsDebounced()
-  },
-  { deep: true }
-)
+// 拖动滑块时只更新数值显示（v-model），不实时重新生成密码；
+// 仅在松手（dragend）时生成一次，避免拖动过程中频繁触发生成/强度评估导致卡顿。
+function onLengthDragEnd(ctx) {
+  if (typeof ctx?.value === 'number') settings.length = ctx.value
+  generate()
+  saveSettingsDebounced()
+}
+
+// 开关切换频率低，实时生成即可
+function onToggle(key, e) {
+  settings[key] = e.value
+  generate()
+  saveSettingsDebounced()
+}
 
 function generate() {
   error.value = ''
@@ -163,13 +169,14 @@ onUnmounted(() => {
         :step="1"
         :label="false"
         custom-style="--td-slider-active-color: #0052D9; --td-slider-default-color: #E5E5E5;"
+        @dragend="onLengthDragEnd"
       />
       <view class="config-row">
         <text class="config-label">大写字母 A-Z</text>
         <t-switch
           :value="settings.upper"
           custom-style="--td-brand-color: #0052D9; --td-brand-color-active: #0048C0;"
-          @change="(e) => (settings.upper = e.value)"
+          @change="(e) => onToggle('upper', e)"
         />
       </view>
       <view class="config-row">
@@ -177,7 +184,7 @@ onUnmounted(() => {
         <t-switch
           :value="settings.lower"
           custom-style="--td-brand-color: #0052D9; --td-brand-color-active: #0048C0;"
-          @change="(e) => (settings.lower = e.value)"
+          @change="(e) => onToggle('lower', e)"
         />
       </view>
       <view class="config-row">
@@ -185,7 +192,7 @@ onUnmounted(() => {
         <t-switch
           :value="settings.digits"
           custom-style="--td-brand-color: #0052D9; --td-brand-color-active: #0048C0;"
-          @change="(e) => (settings.digits = e.value)"
+          @change="(e) => onToggle('digits', e)"
         />
       </view>
       <view class="config-row">
@@ -193,7 +200,7 @@ onUnmounted(() => {
         <t-switch
           :value="settings.symbols"
           custom-style="--td-brand-color: #0052D9; --td-brand-color-active: #0048C0;"
-          @change="(e) => (settings.symbols = e.value)"
+          @change="(e) => onToggle('symbols', e)"
         />
       </view>
       <view class="config-row">
@@ -201,7 +208,7 @@ onUnmounted(() => {
         <t-switch
           :value="settings.excludeAmbiguous"
           custom-style="--td-brand-color: #0052D9; --td-brand-color-active: #0048C0;"
-          @change="(e) => (settings.excludeAmbiguous = e.value)"
+          @change="(e) => onToggle('excludeAmbiguous', e)"
         />
       </view>
     </view>
