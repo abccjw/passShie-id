@@ -467,7 +467,7 @@ async function save() {
       </view>
     </view>
 
-    <!-- 分类/标签/收藏 -->
+    <!-- 分类/标签 -->
     <view class="card meta-card" v-if="type !== 'totp'">
       <view class="meta-row" @click="pickCategory">
         <text class="meta-label">分类</text>
@@ -478,10 +478,6 @@ async function save() {
         <text class="meta-label">标签</text>
         <text class="meta-value" :class="{ placeholder: !selectedTags.length }">{{ selectedTags.length ? selectedTags.join('、') : '添加标签' }}</text>
         <t-icon name="chevron-right" size="36rpx" color="#BBBBBB" />
-      </view>
-      <view class="meta-row">
-        <text class="meta-label">收藏</text>
-        <t-switch v-model:value="favorite" />
       </view>
     </view>
 

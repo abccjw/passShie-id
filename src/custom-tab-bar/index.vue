@@ -1,10 +1,10 @@
 <script setup>
 import { ref, onMounted } from 'vue'
+import TIcon from '@tdesign/uniapp/icon/icon.vue'
 
 const tabs = [
   { pagePath: '/pages/vault/vault', text: '保险库', icon: 'secured' },
   { pagePath: '/pages/authenticator/authenticator', text: 'TOTP', icon: 'time' },
-  { pagePath: '/pages/files/files', text: '文件', icon: 'file' },
   { pagePath: '/pages/profile/profile', text: '我的', icon: 'user' },
 ]
 

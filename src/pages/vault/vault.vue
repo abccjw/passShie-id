@@ -19,6 +19,7 @@
  *  - 展示全部 account / memo 条目（excludeTypes 排除 totp，TOTP 在独立 tab）。
  *  - 支持分类筛选、关键词搜索（标题/账号/备注/正文）。
  *  - 列表项快捷「复制账号 / 复制密码」；长按条目弹删除确认框。
+ *  - 右滑条目（t-swipe-cell）显示「编辑」操作，点击跳转 entry/edit 编辑页。
  *  - 监听全局 entryUpdated 事件刷新列表（新增/编辑/导入后）。
  */
 import { ref, watch, computed } from 'vue'
@@ -26,7 +27,7 @@ import { onShow, onLoad, onUnload } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
 import { setClipboardWithAutoClear } from '@/core/clipboard.js'
 import { requireUnlocked } from '@/utils/guard.js'
-import { goDetail } from '@/utils/nav.js'
+import { goDetail, goEdit } from '@/utils/nav.js'
 import { toast, toastSuccess, toastError } from '@/utils/ui.js'
 import { dbg, dbgErr } from '@/utils/debug.js'
 
@@ -150,6 +151,18 @@ function onLongPress(item) {
   deleteVisible.value = true
 }
 
+// 右滑操作项点击：仅响应「编辑」操作，跳转到编辑页
+// t-swipe-cell 的 @click 事件仅在点击左右操作按钮时触发，不会冒泡到主内容区
+function onSwipeAction(action, source) {
+  dbg('vault', 'onSwipeAction source=', source, 'text=', action && action.text)
+  if (source !== 'right') return
+  const item = action && action._item
+  if (!item) return
+  if (action.text === '编辑') {
+    goEdit(item.id)
+  }
+}
+
 // 长按删除确认
 const deleteVisible = ref(false)
 const pendingDelete = ref(null)
@@ -232,14 +245,21 @@ onShow(load)
       <view v-if="entries.length === 0" class="empty">
         <t-empty icon="search" description="暂无条目，点击右上角添加" />
       </view>
-      <view
+      <t-swipe-cell
         v-for="e in entries"
         :key="e.id"
-        class="entry-card"
-        @click="openEntry(e)"
-        @longpress.stop="onLongPress(e)"
+        :custom-style="{ marginBottom: '16rpx' }"
+        :right="[
+          { text: '编辑', icon: 'edit-1', style: 'background-color: #0052D9; color: #fff; height: 100%; display: flex; align-items: center; justify-content: center; width: 140rpx;', _item: e }
+        ]"
+        @click="onSwipeAction"
       >
-        <view class="entry-icon">{{ e.iconText }}</view>
+        <view
+          class="entry-card"
+          @click="openEntry(e)"
+          @longpress.stop="onLongPress(e)"
+        >
+          <view class="entry-icon">{{ e.iconText }}</view>
         <view class="entry-info">
           <view class="entry-title">{{ e.title }}</view>
           <view class="entry-account">{{ e.account }}</view>
@@ -251,7 +271,8 @@ onShow(load)
           </template>
           <t-icon v-else name="chevron-right" size="32rpx" color="#BBBBBB" />
         </view>
-      </view>
+        </view>
+      </t-swipe-cell>
     </scroll-view>
 
     <!-- 长按删除确认 -->
@@ -374,7 +395,6 @@ onShow(load)
   padding: 28rpx;
   background: #FFFFFF;
   border-radius: 24rpx;
-  margin-bottom: 16rpx;
 }
 .entry-icon {
   width: 88rpx;

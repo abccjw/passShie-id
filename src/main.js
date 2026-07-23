@@ -17,6 +17,7 @@
 import './polyfills/runtime.js'
 import { createSSRApp } from 'vue'
 import '@tdesign/uniapp/theme.css'
+import '@tdesign/uniapp/icon/icon.css'
 import App from './App.vue'
 
 export function createApp() {

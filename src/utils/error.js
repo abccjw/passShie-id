@@ -15,7 +15,7 @@
 /**
  * error.js — 统一错误信息提取
  *  - 兼容 HTML5+/DOM 异常（含 e.target.error.message 形式，如 FileReader/plus.io 失败）。
- *  - 由 fileIO / fileVault 共用，消除重复定义。
+ *  - 由 fileIO 共用，消除重复定义。
  */
 export function getErrMsg(e) {
   if (!e) return '未知错误'

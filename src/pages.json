@@ -8,7 +8,6 @@
   "pages": [
     { "path": "pages/vault/vault", "style": { "navigationBarTitleText": "保险库", "navigationStyle": "custom" } },
     { "path": "pages/authenticator/authenticator", "style": { "navigationBarTitleText": "动态验证码", "navigationStyle": "custom" } },
-    { "path": "pages/files/files", "style": { "navigationBarTitleText": "文件", "navigationStyle": "custom" } },
     { "path": "pages/profile/profile", "style": { "navigationBarTitleText": "设置", "navigationStyle": "custom" } },
     { "path": "pages/entry/detail", "style": { "navigationBarTitleText": "条目详情", "navigationStyle": "custom" } },
     { "path": "pages/entry/edit", "style": { "navigationBarTitleText": "编辑条目", "navigationStyle": "custom" } },
@@ -25,16 +24,14 @@
     { "path": "pages/lock/lock", "style": { "navigationBarTitleText": "解锁保险库", "navigationStyle": "custom" } }
   ],
   "tabBar": {
-    "custom": true,
     "color": "#71717a",
     "selectedColor": "#0052D9",
     "backgroundColor": "#ffffff",
     "borderStyle": "black",
     "list": [
-      { "pagePath": "pages/vault/vault", "text": "保险库" },
-      { "pagePath": "pages/authenticator/authenticator", "text": "TOTP" },
-      { "pagePath": "pages/files/files", "text": "文件" },
-      { "pagePath": "pages/profile/profile", "text": "我的" }
+      { "pagePath": "pages/vault/vault", "text": "保险库", "iconPath": "static/tabbar/vault-normal.png", "selectedIconPath": "static/tabbar/vault-selected.png" },
+      { "pagePath": "pages/authenticator/authenticator", "text": "TOTP", "iconPath": "static/tabbar/totp-normal.png", "selectedIconPath": "static/tabbar/totp-selected.png" },
+      { "pagePath": "pages/profile/profile", "text": "我的", "iconPath": "static/tabbar/profile-normal.png", "selectedIconPath": "static/tabbar/profile-selected.png" }
     ]
   },
   "globalStyle": {
