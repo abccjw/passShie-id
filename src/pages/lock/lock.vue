@@ -27,8 +27,20 @@ const biometricAvailable = ref(false)
 const biometricEnabled = ref(false)
 
 // 是否具备原生指纹识别能力（plus.fingerprint）
+// 仅做安全属性检测，不调用任何原生方法 ——
+// HBuilder 在未勾选 Fingerprint 模块的基座/APK 上，会先创建一个空的 plus.fingerprint 代理对象，
+// 此时 `!!plus.fingerprint` 仍返回 true，但只要调用该对象上的任何方法（isSupport / isEnrolledFingerprints /
+// authenticate / cancel 等），就会弹出"打包时未添加 fingerprint 模块"原生弹窗，且该弹窗由原生层抛出，
+// JS try/catch 接不住。因此本检测只能访问属性，绝不能调用方法。
 function hasFingerprintApi() {
-  return typeof plus !== 'undefined' && !!plus.fingerprint
+  try {
+    if (typeof plus === 'undefined' || !plus.fingerprint) return false
+    // 进一步用 typeof 检测方法是否存在，不实际调用，避免触发原生错误弹窗
+    if (typeof plus.fingerprint.isSupport !== 'function') return false
+    return true
+  } catch (_) {
+    return false
+  }
 }
 
 // 检查设备是否支持生物识别；若用户已开启生物识别，则在进入时自动弹出识别
@@ -37,27 +49,13 @@ function checkBiometric(suppressAuto = false) {
   // #ifdef APP-PLUS
   try {
     dbg('[lock][bio] === checkBiometric ===')
-    dbg('[lock][bio] hasFingerprintApi =', hasFingerprintApi())
-    if (hasFingerprintApi()) {
-      const fp = plus.fingerprint
-      dbg('[lock][bio] plus.fingerprint keys =', fp ? Object.keys(fp).join(',') : 'null')
-      // 设备支持指纹（isSupport）即视为可用；不再硬卡 isEnrolledFingerprints ——
-      // 该 API 在部分调试基座/真机上会误报 false，导致可用设备被错误隐藏按钮。
-      // 若实际未录入指纹，authenticate() 会以错误码 3（未录入）优雅提示，不会崩。
-      let supportOk = true
-      try {
-        supportOk = typeof fp.isSupport !== 'function' ? true : fp.isSupport()
-        dbg('[lock][bio] isSupport() =', supportOk)
-      } catch (e) { dbg('[lock][bio] isSupport() EXC:', e.message); supportOk = true }
-      try {
-        const enrolledReal = typeof fp.isEnrolledFingerprints !== 'function' ? '(no api)' : fp.isEnrolledFingerprints()
-        dbg('[lock][bio] isEnrolledFingerprints() =', enrolledReal)
-      } catch (e) { dbg('[lock][bio] isEnrolledFingerprints() EXC:', e.message) }
-      // 关键：只依赖 hasFingerprintApi && isSupport 来决定按钮是否可见
-      biometricAvailable.value = hasFingerprintApi() && supportOk
-    } else {
-      biometricAvailable.value = false
-    }
+    // 关键：此处不再调用 fp.isSupport() / fp.isEnrolledFingerprints() 等原生方法。
+    // HBuilder 在未勾选 Fingerprint 模块时仍会创建 plus.fingerprint 代理对象，
+    // 但调用其方法会弹出"打包时未添加 fingerprint 模块"原生错误弹窗（try/catch 接不住）。
+    // 仅靠 hasFingerprintApi() 安全检测：模块缺失时一律返回 false，跳过一切原生交互。
+    const apiOk = hasFingerprintApi()
+    dbg('[lock][bio] hasFingerprintApi =', apiOk)
+    biometricAvailable.value = apiOk
     biometricEnabled.value = isBiometricEnabled()
     dbg('[lock][bio] biometricAvailable =', biometricAvailable.value, 'biometricEnabled =', biometricEnabled.value)
     if (biometricAvailable.value && biometricEnabled.value && !suppressAuto) {

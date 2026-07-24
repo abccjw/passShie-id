@@ -52,6 +52,15 @@ function cancelBackgroundLock() {
 
 export default {
   onLaunch() {
+    // #ifdef APP-PLUS
+    // 立即关闭原生启动屏，避免「logo + 密码管家 + 等待圈」一直闪到首页渲染完。
+    // 配合 manifest.json 里 alwaysShowBeforeRender=false、waiting=false 一起生效。
+    try {
+      if (typeof plus !== 'undefined' && plus.navigator && typeof plus.navigator.closeSplashscreen === 'function') {
+        plus.navigator.closeSplashscreen()
+      }
+    } catch (e) { /* ignore: splash 可能已被关闭 */ }
+    // #endif
     // 标记首次启动时间，供自动锁定策略使用
     if (!uni.getStorageSync('pm_launchTs')) {
       uni.setStorageSync('pm_launchTs', Date.now())

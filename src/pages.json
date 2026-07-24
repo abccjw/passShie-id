@@ -6,6 +6,7 @@
     }
   },
   "pages": [
+    { "path": "pages/lock/lock", "style": { "navigationBarTitleText": "解锁保险库", "navigationStyle": "custom" } },
     { "path": "pages/vault/vault", "style": { "navigationBarTitleText": "保险库", "navigationStyle": "custom" } },
     { "path": "pages/authenticator/authenticator", "style": { "navigationBarTitleText": "动态验证码", "navigationStyle": "custom" } },
     { "path": "pages/profile/profile", "style": { "navigationBarTitleText": "设置", "navigationStyle": "custom" } },
@@ -20,8 +21,7 @@
     { "path": "pages/settings/changeMasterPassword", "style": { "navigationBarTitleText": "修改主密码", "navigationStyle": "custom" } },
     { "path": "pages/settings/feedback", "style": { "navigationBarTitleText": "意见反馈", "navigationStyle": "custom" } },
     { "path": "pages/security/security", "style": { "navigationBarTitleText": "安全设置" } },
-    { "path": "pages/setup/setup", "style": { "navigationBarTitleText": "设置主密码", "navigationStyle": "custom" } },
-    { "path": "pages/lock/lock", "style": { "navigationBarTitleText": "解锁保险库", "navigationStyle": "custom" } }
+    { "path": "pages/setup/setup", "style": { "navigationBarTitleText": "设置主密码", "navigationStyle": "custom" } }
   ],
   "tabBar": {
     "color": "#71717a",
