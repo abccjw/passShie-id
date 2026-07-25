@@ -316,22 +316,25 @@ export function pickFileViaSAF(mimeType = '*/*') {
           const ByteArrayOutputStream = plus.android.importClass('java.io.ByteArrayOutputStream')
           const Base64 = plus.android.importClass('android.util.Base64')
           const baos = new ByteArrayOutputStream()
-          let buf
-          try {
-            buf = createJavaByteArray(8192)
-          } catch (bufErr) {
-            return reject(new Error(bufErr.message))
-          }
-          let len
-          while ((len = input.read(buf)) > 0) {
-            baos.write(buf, 0, len)
+          // 关键：不能用 input.read(byte[]) 循环。
+          // 5+ Runtime 桥层把 JS 端 byte[] Proxy 转 Java 临时 byte[] 传给 InputStream.read()，
+          // Java 把数据写入**那个临时 byte[]**，但**不会写回** JS 端 Proxy —— JS 端 buf 永远是默认 0，
+          // 结果 baos.write(buf, 0, len) 写入的全 0，bytes 内容全 0，导入的文件变成全 0 字节。
+          // 用 input.read() 单字节 API + baos.write(int)：int 是值类型，桥层直接把 JS number 转
+          // Java int 传给 ByteArrayOutputStream.write(int)，绕开 Proxy 写回问题。
+          // 单字节读取性能可接受（438 字节 ≈ 438 次 JNI 调用 ≈ 几百毫秒）。
+          let b
+          let totalRead = 0
+          while ((b = input.read()) >= 0) {
+            baos.write(b)
+            totalRead++
           }
           const bytes = baos.toByteArray()
           input.close()
           baos.close()
           const base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
 
-          dbg('fileIO', 'pickFileViaSAF 成功 name=', name, 'size=', size || bytes.length, 'type=', resolver.getType(uri) || mimeType, 'base64Len=', base64.length)
+          dbg('fileIO', 'pickFileViaSAF 成功 name=', name, 'size=', size || bytes.length, 'actualRead=', totalRead, 'type=', resolver.getType(uri) || mimeType, 'base64Len=', base64.length)
           resolve({
             name: name || 'unknown',
             size: size || bytes.length,
