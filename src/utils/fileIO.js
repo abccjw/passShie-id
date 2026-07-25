@@ -503,13 +503,16 @@ export function pickFileViaSAF(mimeType = '*/*') {
               // - NIO 内部用 sendfile/splice 系统调用，所有字节流在 Java native 层完成
               // **完全绕开 v1-v8 失败的 byte[] 写回陷阱 / int 替换 / Files.copy stub 等 bug**
               let total = 0
+              let inputChannel = null
+              let outputChannel = null
+              let output = null
               try {
                 dbg('fileIO', 'pickFileViaSAF >>> FileChannel.transferFrom 开始 size=', size, ' <<<')
                 const FileOutputStream = plus.android.importClass('java.io.FileOutputStream')
-                const output = new FileOutputStream(outFile)
+                output = new FileOutputStream(outFile)
                 const Channels = plus.android.importClass('java.nio.channels.Channels')
-                const inputChannel = Channels.newChannel(input)
-                const outputChannel = output.getChannel()  // FileChannel
+                inputChannel = Channels.newChannel(input)
+                outputChannel = output.getChannel()  // FileChannel
                 const Long = plus.android.importClass('java.lang.Long')
                 dbg('fileIO', 'pickFileViaSAF transferFrom Channels 创建成功')
                 // 分块 transferFrom，每块最多 64MB（避免一次传 Long.MAX_VALUE 桥层报错）
@@ -534,10 +537,45 @@ export function pickFileViaSAF(mimeType = '*/*') {
                 output.close()
                 dbg('fileIO', 'pickFileViaSAF FileChannel.transferFrom 完成 total=', total, 'expectedSize=', size, 'outFile=', String(outFile))
               } catch (eB) {
+                // FileChannel.transferFrom 不可用（5+ Runtime 桥层把 FileChannel 降级为 WritableByteChannel 接口，该接口没 transferFrom）
+                dbg('fileIO', 'pickFileViaSAF FileChannel.transferFrom 失败，回退 ByteBuffer:', (eB && eB.message ? eB.message : eB))
+                try { inputChannel ? inputChannel.close() : null } catch (err) {}
+                try { outputChannel ? outputChannel.close() : null } catch (err) {}
+                try { output ? output.close() : null } catch (err) {}
                 try { input.close() } catch (err) {}
                 try { outFile.delete() } catch (err) {}
-                finish(() => reject(new Error('FileChannel.transferFrom 复制失败：' + (eB && eB.message ? eB.message : eB))))
-                return
+                // 重新打开 InputStream，用 NIO ByteBuffer 拷贝
+                try {
+                  input = resolver.openInputStream(uri)
+                  plus.android.importClass(input)
+                  const FileOutputStream2 = plus.android.importClass('java.io.FileOutputStream')
+                  const output2 = new FileOutputStream2(outFile)
+                  const ByteBuffer = plus.android.importClass('java.nio.ByteBuffer')
+                  const Channels2 = plus.android.importClass('java.nio.channels.Channels')
+                  const inputChannel2 = Channels2.newChannel(input)
+                  const outputChannel2 = Channels2.newChannel(output2)
+                  const CHUNK = 64 * 1024
+                  const buf = ByteBuffer.allocate(CHUNK)
+                  let read
+                  total = 0
+                  while ((read = inputChannel2.read(buf)) !== -1) {
+                    buf.flip()
+                    const written = outputChannel2.write(buf)
+                    if (typeof written === 'number') total += written
+                    else if (written && typeof written.longValue === 'function') total += written.longValue()
+                    buf.clear()
+                    if (size > 0 && total >= size) break
+                  }
+                  inputChannel2.close()
+                  outputChannel2.close()
+                  output2.close()
+                  dbg('fileIO', 'pickFileViaSAF ByteBuffer 回退复制完成 total=', total, 'expectedSize=', size)
+                } catch (eBB) {
+                  try { input.close() } catch (err) {}
+                  try { outFile.delete() } catch (err) {}
+                  finish(() => reject(new Error('ByteBuffer 回退复制也失败 (transferFrom: ' + (eB && eB.message ? eB.message : eB) + ') (ByteBuffer: ' + (eBB && eBB.message ? eBB.message : eBB) + ')')))
+                  return
+                }
               }
 
               try { input.close() } catch (e) { /* noop */ }
