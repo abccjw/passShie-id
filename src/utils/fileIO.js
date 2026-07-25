@@ -460,18 +460,16 @@ export function pickFileViaSAF(mimeType = '*/*') {
                 const ctx = main.getApplicationContext()
                 cacheDir = ctx.getExternalCacheDir()
               }
-              dbg('fileIO', 'pickFileViaSAF cacheDir=', cacheDir ? cacheDir.getAbsolutePath() : 'null', 'exists=', cacheDir ? cacheDir.exists() : 'N/A')
+              dbg('fileIO', 'pickFileViaSAF cacheDir=', cacheDir ? String(cacheDir) : 'null')
             } catch (e) {
               finish(() => reject(new Error('获取缓存目录失败：' + (e && e.message ? e.message : e))))
               return
             }
-            if (!cacheDir || !cacheDir.exists()) {
-              try { cacheDir.mkdirs() } catch (e) {
-                finish(() => reject(new Error('创建缓存目录失败：' + (e && e.message ? e.message : e))))
-                return
-              }
-              dbg('fileIO', 'pickFileViaSAF cacheDir 已创建')
+            if (!cacheDir) {
+              finish(() => reject(new Error('获取缓存目录失败：cacheDir 为 null')))
+              return
             }
+            try { cacheDir.mkdirs() } catch (e) { /* 可能已存在 */ }
             copyAndRead({ docsDir: cacheDir })
           }
 
@@ -481,8 +479,8 @@ export function pickFileViaSAF(mimeType = '*/*') {
               const safeName = (name || 'pm-import-' + Date.now() + '.txt').replace(/[\\/:*?"<>|]/g, '_')
               const javaFileName = 'pm-import-' + Date.now() + '-' + safeName
               const outFile = new File(docsDir, javaFileName)
-              dbg('fileIO', 'pickFileViaSAF outFile=', outFile.getAbsolutePath(), 'exists=', outFile.exists())
-              const outPath = outFile.getAbsolutePath()
+              dbg('fileIO', 'pickFileViaSAF outFile=', String(outFile))
+              const outPath = String(outFile)
 
               let input = null
               try {
@@ -534,7 +532,7 @@ export function pickFileViaSAF(mimeType = '*/*') {
                 outputChannel.close()
                 inputChannel.close()
                 output.close()
-                dbg('fileIO', 'pickFileViaSAF FileChannel.transferFrom 完成 total=', total, 'expectedSize=', size, 'path=', outFile.getAbsolutePath())
+                dbg('fileIO', 'pickFileViaSAF FileChannel.transferFrom 完成 total=', total, 'expectedSize=', size, 'outFile=', String(outFile))
               } catch (eB) {
                 try { input.close() } catch (err) {}
                 try { outFile.delete() } catch (err) {}
