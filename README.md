@@ -1,6 +1,10 @@
-# 密码管家
+<p align="center">
+  <img src="./src/static/logo.png" width="120" alt="密码管家 Logo">
+</p>
 
-基于 uni-app + TDesign 的账号 / 密码 / 备忘录本地加密管理 App。纯本地、单设备、离线运行，无后端、无云端，所有数据均在设备端加密存储。
+<h1 align="center">密码管家</h1>
+
+<p align="center">基于 uni-app + TDesign 的账号 / 密码 / 备忘录本地加密管理 App。纯本地、单设备、离线运行，无后端、无云端，所有数据均在设备端加密存储。</p>
 
 ## 功能特性
 
