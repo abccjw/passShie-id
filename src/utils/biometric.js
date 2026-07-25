@@ -24,6 +24,7 @@ import { toast, toastSuccess, toastError } from '@/utils/ui.js'
 
 export async function enableBiometric(password) {
   if (!password) {
+    toast('请输入主密码')
     return { ok: false }
   }
   try {

@@ -19,7 +19,7 @@
  *  - 聚合生物识别开关（弹窗二次确认主密码）、修改主密码入口、密码审计、备份、意见反馈等。
  *  - 纯本地单设备应用，无云同步。
  */
-import { ref, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
 import { requireUnlocked, relaunchToLock } from '@/utils/guard.js'
@@ -31,6 +31,15 @@ import { useStatusBarHeight } from '@/utils/ui.js'
 const settings = ref({})
 const { statusBarHeight } = useStatusBarHeight()
 const biometricDialogVisible = ref(false)
+
+// F-17 修复：t-switch 是乐观更新（change 触发即变视觉），必须用一个独立的 ref
+// 完全受控，否则密码错/取消时开关会视觉残留为 ON 状态。
+const biometricSwitchChecked = ref(false)
+watch(
+  () => settings.value.biometricEnabled,
+  (v) => { biometricSwitchChecked.value = !!v },
+  { immediate: true }
+)
 
 onMounted(load)
 onShow(load)
@@ -44,24 +53,37 @@ function go(url) {
   uni.navigateTo({ url })
 }
 
-async function onBiometricChange(e) {
-  const val = e.value
-  if (val) {
+function onBiometricChange(e) {
+  const want = e.value
+  // 关键：t-switch 在 change 触发时已乐观更新视觉，这里立即回滚到真实状态，
+  // 弹窗 confirm 成功后再切到 ON。
+  biometricSwitchChecked.value = !!settings.value.biometricEnabled
+  if (want) {
     biometricDialogVisible.value = true
   } else {
-    await disableBiometric()
-    settings.value = { ...settings.value, biometricEnabled: false }
+    // 关闭生物识别：直接关，无需二次验证
+    biometricSwitchChecked.value = false
+    disableBiometric().then(() => {
+      settings.value = { ...settings.value, biometricEnabled: false }
+    })
   }
 }
 
 function onBiometricConfirm(password) {
   enableBiometric(password).then(({ ok }) => {
-    if (ok) settings.value = { ...settings.value, biometricEnabled: true }
+    if (ok) {
+      settings.value = { ...settings.value, biometricEnabled: true }
+      // watch 会同步把 biometricSwitchChecked 推到 true
+    } else {
+      // 密码错误/空：显式回滚 t-switch 视觉
+      biometricSwitchChecked.value = false
+    }
   })
 }
 
 function onBiometricCancel() {
-  // 用户取消：开关保持关闭，settings 仍为 false
+  // 用户取消：显式回滚 t-switch 视觉
+  biometricSwitchChecked.value = false
 }
 
 function lockNow() {
@@ -91,7 +113,7 @@ function lockNow() {
         >
           <template #note>
             <t-switch
-              :value="settings.biometricEnabled"
+              :value="biometricSwitchChecked"
               custom-style="--td-brand-color: #0052D9; --td-brand-color-active: #0048C0;"
               @change="onBiometricChange"
             />
