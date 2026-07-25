@@ -19,6 +19,7 @@ import { onShow } from '@dcloudio/uni-app'
 import { vault } from '@/services/appVault.js'
 import { toast, toastSuccess, toastError } from '@/utils/ui.js'
 import { dbg, dbgErr } from '@/utils/debug.js'
+import { safeRelaunch } from '@/utils/guard.js'
 
 const pwd = ref('')
 const showPwd = ref(false)
@@ -90,6 +91,13 @@ onShow(() => {
   pwd.value = ''
   showPwd.value = false
   error.value = ''
+  // 未初始化（首次安装 / 卸载重装后本地保险库数据被清除）：直接跳初始化向导，
+  // 否则会卡在「解锁保险库」页——用户没有主密码，输入任何内容都会报「保险库未初始化」且无法进入设置页。
+  // 与受保护页 requireUnlocked 的未初始化分支保持一致（F-16）。
+  if (!vault.isInitializedSync()) {
+    safeRelaunch('/pages/setup/setup')
+    return
+  }
   // 手动「立即锁定」场景：本次不自动弹生物识别，但生物识别按钮仍展示，供用户手动触发
   const suppressAuto = vault.suppressBiometricOnce
   if (suppressAuto) {
@@ -102,6 +110,12 @@ async function unlock() {
   error.value = ''
   if (!pwd.value) {
     error.value = '请输入主密码'
+    return
+  }
+  // 兜底：若未初始化（理论上 onShow 已拦截，但若在跳转间隙输入）则引导去设置主密码
+  if (!vault.isInitializedSync()) {
+    error.value = '保险库尚未初始化，请先设置主密码'
+    safeRelaunch('/pages/setup/setup')
     return
   }
   try {
@@ -315,9 +329,7 @@ async function tryBiometricUnlock() {
         :visible="resetVisible"
         title="重置保险库"
         content="将清除所有本地数据并重新设置主密码。此操作不可恢复，确定继续？"
-        :confirm-btn="resetConfirmDisabled
-          ? { content: `重置（${resetCountdown}）`, theme: 'danger', disabled: true }
-          : { content: '重置', theme: 'danger' }"
+        :confirm-btn="{ content: resetCountdown > 0 ? `重置（${resetCountdown}）` : '重置', theme: 'danger' }"
         cancel-btn="取消"
         @confirm="confirmReset"
         @cancel="closeReset"
