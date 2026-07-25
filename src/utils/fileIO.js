@@ -14,9 +14,10 @@
 
 /**
  * fileIO.js — 跨平台文本文件写出 / 选择（仅 App 与 H5 支持）。
- *  - App（APP-PLUS）：导出用应用私有目录或 Android SAF（无需存储权限）；
- *    导入通过 webview 原生 <input type="file"> + FileReader 读取（绕开 5+ Runtime 的
- *    java.io.InputStream 桥层，该桥层在部分设备上会损坏读取的字节）。
+ *  - App（APP-PLUS）：导出用 Android SAF（无需存储权限）；导入通过 uni.chooseFile 调起
+ *    系统文件选择器 + uni.getFileSystemManager().readFile({encoding:'base64'}) 读取字节。
+ *    这条路径走 5+ Runtime 自己的 IO + base64 编码，不经过会损坏字节的 java.io.InputStream
+ *    桥层（v1-v4 全部失败），也不接触沙箱化的 webview document（v5 失败）。
  *  - H5：导出用 Blob 触发浏览器下载，导入用隐藏 <input type="file"> + FileReader。
  *  - 其他平台（小程序等）不支持直接文件操作，返回明确错误提示。
  */
@@ -263,86 +264,72 @@ export function pickFileViaSAF(mimeType = '*/*') {
   // #ifdef APP-PLUS
   return new Promise((resolve, reject) => {
     dbg('fileIO', 'pickFileViaSAF 开始 mimeType=', mimeType)
-    // 关键：不再用 Android SAF + java.io.InputStream 读取。
-    // 这台设备的 5+ Runtime 桥层对 InputStream 的所有读取方式都会损坏数据：
-    //   v1 - input.read(byte[]) 循环：Java 写入临时 byte[]，写不回 JS Proxy，读出全 0；
-    //   v2 - input.read() 单字节 int：高字节（UTF-8 中间字节 0x80-0xBF）被桥层替换/丢失；
-    //   v4 - 反射 newInstance 造 Java 内部 byte[] 当缓冲区：参数传给 Java 时仍被桥层拷贝，写不回，仍全 0。
-    //   所以 InputStream 在这台机器上是死路。
-    // 改用 webview 原生 <input type="file"> + FileReader：文件由 Chromium 自身 IO 读取，
-    // 字节不经过 5+ Runtime 的 Java 桥，天然完整。H5 分支本就用这套，已验证可靠。
-    try {
-      const restoreLock = () => {
-        try {
-          if (typeof vault !== 'undefined' && vault && typeof vault.setSuppressBackgroundLock === 'function') {
-            vault.setSuppressBackgroundLock(false)
-          }
-        } catch (e) { /* noop */ }
-      }
-      const input = document.createElement('input')
-      input.type = 'file'
-      input.accept = mimeType || 'text/plain'
-      // 隐藏但保留在 DOM 中，确保 click 能触发原生选择器
-      input.style.position = 'fixed'
-      input.style.left = '-9999px'
-      input.style.top = '0'
-      input.style.opacity = '0'
-      input.onchange = (e) => {
-        try {
-          const file = e.target && e.target.files && e.target.files[0]
-          if (!file) {
-            restoreLock()
-            return reject(new Error('未选择文件'))
-          }
-          const reader = new FileReader()
-          reader.onload = () => {
-            try {
-              const result = reader.result // data URL：data:...;base64,XXXX
-              const comma = String(result).indexOf(',')
-              const base64 = comma >= 0 ? String(result).slice(comma + 1) : String(result)
-              dbg('fileIO', 'pickFileViaSAF 成功 name=', file.name, 'size=', file.size, 'type=', file.type || mimeType, 'base64Len=', base64.length)
-              restoreLock()
-              resolve({
-                name: file.name,
-                size: file.size,
-                type: file.type || mimeType || '*/*',
-                base64Content: base64,
-              })
-            } catch (err) {
-              restoreLock()
-              reject(new Error('读取文件失败：' + (err && err.message ? err.message : err)))
-            }
-          }
-          reader.onerror = () => {
-            restoreLock()
-            reject(new Error('读取文件失败'))
-          }
-          // readAsDataURL 在 webview 内部把文件字节编成纯 ASCII base64，过桥层绝不损坏
-          reader.readAsDataURL(file)
-        } catch (err) {
-          restoreLock()
-          reject(new Error('读取文件失败：' + (err && err.message ? err.message : err)))
-        }
-      }
-      input.oncancel = () => {
-        restoreLock()
-        reject(new Error('已取消选择'))
-      }
-      document.body.appendChild(input)
-      // 必须在用户手势内同步 click 才能弹出原生选择器（importPlain 由按钮点击触发，处于手势中）
-      input.click()
-      // 延迟移除，避免部分机型在 change 触发前就被移除
-      setTimeout(() => {
-        try { if (input && input.parentNode) input.parentNode.removeChild(input) } catch (e) { /* noop */ }
-      }, 3000)
-    } catch (e) {
+    // 关键：放弃 java.io.InputStream 也放弃 webview document。v5 的 document.createElement 在
+    // uni-app App 端（5+ Runtime 沙箱化 webview）里 document 是 undefined，会报
+    // "Cannot read property 'createElement' of undefined"。
+    //
+    // 用 uni-app 暴露的 JS API 走 5+ Runtime 自己的 IO：
+    //   1. uni.chooseFile 调起系统原生文件选择器（与 SAF 等价），返回临时文件路径
+    //   2. uni.getFileSystemManager().readFile({ encoding: 'base64' }) 在 5+ Runtime 自己的
+    //      native 层完成「读字节 + base64 编码」，不经过会损坏字节的 java.io.InputStream 桥层，
+    //      也完全不接触 document / window。
+    // 拿到的 base64 是纯 ASCII，过桥层传给 JS 永不损坏，再由 importTextFile 端的
+    // atob + TextDecoder('utf-8') 在 JS 端还原 UTF-8 字符串。
+    const restoreLock = () => {
       try {
         if (typeof vault !== 'undefined' && vault && typeof vault.setSuppressBackgroundLock === 'function') {
           vault.setSuppressBackgroundLock(false)
         }
-      } catch (err) { /* noop */ }
-      reject(new Error('无法打开文件选择器：' + (e && e.message ? e.message : e)))
+      } catch (e) { /* noop */ }
     }
+    // 选文件期间 App 不会真的进后台（uni.chooseFile 在 webview 内弹原生选择器，App 仍在前台），
+    // 但部分 ROM 的选择器走的是独立 Activity，保险起见仍抑制后台自动锁定。
+    vault.setSuppressBackgroundLock(true)
+    const extensions = mimeType === 'text/plain'
+      ? ['.txt', '.json']
+      : (mimeType && mimeType.indexOf('/') >= 0 ? [] : (Array.isArray(mimeType) ? mimeType : []))
+    uni.chooseFile({
+      count: 1,
+      type: 'file',
+      extension: extensions,
+      success: (res) => {
+        try {
+          const f = res && res.tempFiles && res.tempFiles[0]
+          if (!f) {
+            restoreLock()
+            return reject(new Error('未选择文件'))
+          }
+          uni.getFileSystemManager().readFile({
+            filePath: f.path,
+            encoding: 'base64',
+            success: (r) => {
+              const base64 = r && r.data ? String(r.data) : ''
+              dbg('fileIO', 'pickFileViaSAF 成功 name=', f.name, 'size=', f.size, 'type=', mimeType, 'base64Len=', base64.length)
+              restoreLock()
+              resolve({
+                name: f.name,
+                size: f.size,
+                type: mimeType || '*/*',
+                base64Content: base64,
+              })
+            },
+            fail: (e) => {
+              restoreLock()
+              reject(new Error('读取文件失败：' + ((e && (e.errMsg || e.message)) || e)))
+            },
+          })
+        } catch (e) {
+          restoreLock()
+          reject(new Error('处理文件失败：' + (e && e.message ? e.message : e)))
+        }
+      },
+      fail: (e) => {
+        restoreLock()
+        const msg = (e && e.errMsg) || ''
+        if (/cancel|abort/i.test(msg)) return reject(new Error('已取消选择'))
+        reject(new Error('选择文件失败：' + msg))
+      },
+    })
   })
   // #endif
 
