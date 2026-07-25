@@ -342,383 +342,104 @@ export function pickFileViaSAF(mimeType = '*/*') {
           const uriStr = uri.toString ? uri.toString() : String(uri)
           dbg('fileIO', 'pickFileViaSAF SAF 返回 uri=', uriStr, 'name=', name, 'size=', size)
 
-          let nioStarted = false
-
-          // ===== 主路径：plus.io.resolveLocalFileSystemURL(contentUri) + entry.file + readAsDataURL =====
-          // 5+ Runtime native 处理 content:// URI（5+ Runtime 2.9+ 支持）。
-          // 内部用 ContentResolver.openInputStream + JNI 调 java.io.FileInputStream.read(byte[])，
-          // **完全绕开 JS 桥层 + Scoped Storage 限制**（content:// URI 是用户主动授权的）。
-          // 返回 base64 String 纯 ASCII 永不损坏。
+          // ===== v9.7 终极方案：直接 readAsDataURL(contentUri) =====
+          // v9.1-v9.6 反复验证失败：5+ Runtime 桥层对 NIO Channel 全部方法（transferFrom、
+          // read(ByteBuffer)、write(ByteBuffer)）都不支持。专家分析确认：5+ Runtime 新版彻底
+          // 废弃了 Java NIO Channel API，项目不能用这套方案继续折腾。
+          //
+          // v9.7 方案：直接用 plus.io.FileReader.readAsDataURL(contentUri, 'UTF-8') 读取
+          // SAF 授权拿到的 content:// URI。5+ Runtime native 内部对 FileReader 实现可能
+          // 走 ContentResolver + JNI 调 java.io（不经过 JS 桥层），且 content:// URI 是
+          // 用户主动 SAF 授权的，绕开 Android 10+/15 Scoped Storage 限制。
+          // 失败回退 readAsText(contentUri) + JS TextEncoder + btoa。
           if (typeof plus.io.FileReader === 'function') {
+            dbg('fileIO', 'pickFileViaSAF >>> readAsDataURL(contentUri) 同步 <<<')
+            let dataURL = null
             try {
-              dbg('fileIO', 'pickFileViaSAF 尝试 plus.io.resolveLocalFileSystemURL(contentUri)')
-              plus.io.resolveLocalFileSystemURL(uriStr, (entry) => {
+              const reader = new plus.io.FileReader()
+              dataURL = reader.readAsDataURL(uriStr, 'UTF-8')
+              dbg('fileIO', 'pickFileViaSAF readAsDataURL 返回=', dataURL ? (dataURL.length > 80 ? dataURL.substring(0,80)+'...' : dataURL) : 'null')
+            } catch (syncErr) {
+              dbg('fileIO', 'pickFileViaSAF readAsDataURL 同步抛错:', (syncErr && syncErr.message ? syncErr.message : syncErr))
+            }
+
+            if (dataURL != null && dataURL.length > 0) {
+              const comma = dataURL.indexOf(',')
+              const base64 = comma >= 0 ? dataURL.slice(comma + 1) : dataURL
+              if (base64) {
+                const sizeFromB64 = Math.floor(base64.length * 3 / 4) - (base64.endsWith('==') ? 2 : (base64.endsWith('=') ? 1 : 0))
+                dbg('fileIO', 'pickFileViaSAF 成功（readAsDataURL 同步）base64Len=', base64.length, 'size≈', sizeFromB64)
+                finish(() => resolve({
+                  name: name || 'unknown',
+                  size: sizeFromB64,
+                  type: mimeType || '*/*',
+                  base64Content: base64,
+                }))
+                return
+              }
+            }
+
+            // 同步 readAsDataURL 失败或返回空，尝试 readAsText
+            dbg('fileIO', 'pickFileViaSAF >>> readAsText(contentUri) 回退 <<<')
+            try {
+              const reader2 = new plus.io.FileReader()
+              const text = reader2.readAsText(uriStr, 'UTF-8')
+              dbg('fileIO', 'pickFileViaSAF readAsText 返回 text.length=', text ? text.length : 0)
+              if (text && text.length > 0) {
+                // JS 端把 UTF-8 字符串转 base64
+                const bytes = new TextEncoder().encode(text)
+                let binary = ''
+                for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i])
+                const base64 = btoa(binary)
+                dbg('fileIO', 'pickFileViaSAF 成功（readAsText 回退）base64Len=', base64.length)
+                finish(() => resolve({
+                  name: name || 'unknown',
+                  size: bytes.length,
+                  type: mimeType || '*/*',
+                  base64Content: base64,
+                }))
+                return
+              }
+            } catch (textErr) {
+              dbg('fileIO', 'pickFileViaSAF readAsText 失败:', (textErr && textErr.message ? textErr.message : textErr))
+            }
+
+            // readAsDataURL 和 readAsText 都失败，尝试异步 readAsDataURL
+            dbg('fileIO', 'pickFileViaSAF >>> readAsDataURL(contentUri) 异步 <<<')
+            try {
+              const reader3 = new plus.io.FileReader()
+              reader3.onloadend = (evt) => {
                 try {
-                  entry.file((file) => {
-                    try {
-                      // 5+ Runtime 的 plus.io.FileReader.readAsDataURL 是同步 API，直接返回 String
-                      let dataURL
-                      let usedAsync = false
-                      try {
-                        const reader = new plus.io.FileReader()
-                        dataURL = reader.readAsDataURL(file, 'UTF-8')
-                        if (dataURL == null) {
-                          // 异步 API
-                          usedAsync = true
-                          reader.onloadend = (evt) => {
-                            try {
-                              const r = evt && evt.target && evt.target.result
-                              const s2 = String(r || '')
-                              const c2 = s2.indexOf(',')
-                              const b2 = c2 >= 0 ? s2.slice(c2 + 1) : s2
-                              if (!b2) {
-                                dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL 路径异步 readAsDataURL 返回空，回退 NIO ByteBuffer')
-                                return nioByteBufferFallback()
-                              }
-                              dbg('fileIO', 'pickFileViaSAF 成功（contentUri 异步）base64Len=', b2.length, 'name=', file.name || name, 'size=', file.size || size)
-                              finish(() => resolve({
-                                name: file.name || name || 'unknown',
-                                size: file.size || size,
-                                type: mimeType || '*/*',
-                                base64Content: b2,
-                              }))
-                            } catch (e) {
-                              dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL 路径异步 onloadend 失败，回退 NIO ByteBuffer:', (e && e.message ? e.message : e))
-                              nioByteBufferFallback()
-                            }
-                          }
-                          reader.onerror = (errEvt) => {
-                            dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL ���径异步 readAsDataURL 失败，回退 NIO ByteBuffer:', (errEvt && errEvt.target && errEvt.target.error ? JSON.stringify(errEvt.target.error) : 'unknown'))
-                            nioByteBufferFallback()
-                          }
-                          reader.readAsDataURL(file, 'UTF-8')
-                        }
-                      } catch (syncErr) {
-                        // 同步 API 抛错，回退 NIO ByteBuffer
-                        dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL 路��同步 readAsDataURL 抛错，回退 NIO ByteBuffer:', (syncErr && syncErr.message ? syncErr.message : syncErr))
-                        nioByteBufferFallback()
-                        return
-                      }
-                      if (usedAsync) return
-                      const s = String(dataURL || '')
-                      const comma = s.indexOf(',')
-                      const base64 = comma >= 0 ? s.slice(comma + 1) : s
-                      if (!base64) {
-                        dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL 路径同步 readAsDataURL 返回空，回退 NIO ByteBuffer')
-                        return nioByteBufferFallback()
-                      }
-                      dbg('fileIO', 'pickFileViaSAF 成功（contentUri 同步）name=', file.name || name, 'size=', file.size || size, 'base64Len=', base64.length)
-                      finish(() => resolve({
-                        name: file.name || name || 'unknown',
-                        size: file.size || size,
-                        type: mimeType || '*/*',
-                        base64Content: base64,
-                      }))
-                    } catch (e) {
-                      dbg('fileIO', 'pickFileViaSAF entry.file callback 失败，回退 NIO ByteBuffer:', (e && e.message ? e.message : e))
-                      nioByteBufferFallback()
-                    }
-                  }, (fileErr) => {
-                    dbg('fileIO', 'pickFileViaSAF entry.file 失败，回退 NIO ByteBuffer:', (fileErr && fileErr.message ? fileErr.message : fileErr))
-                    nioByteBufferFallback()
-                  })
+                  const r = evt && evt.target && evt.target.result
+                  const s2 = String(r || '')
+                  const c2 = s2.indexOf(',')
+                  const b2 = c2 >= 0 ? s2.slice(c2 + 1) : s2
+                  if (!b2) {
+                    finish(() => reject(new Error('异步 readAsDataURL 返回空；content:// URI 在 5+ Runtime 上不支持 FileReader 读取。请考虑降级 targetSdkVersion 或升级 5+ Runtime')))
+                    return
+                  }
+                  dbg('fileIO', 'pickFileViaSAF 成功（异步）base64Len=', b2.length)
+                  finish(() => resolve({
+                    name: name || 'unknown',
+                    size: Math.floor(b2.length * 3 / 4),
+                    type: mimeType || '*/*',
+                    base64Content: b2,
+                  }))
                 } catch (e) {
-                  dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL callback 失败，回退 NIO ByteBuffer:', (e && e.message ? e.message : e))
-                  nioByteBufferFallback()
+                  finish(() => reject(new Error('异步 onloadend 失败：' + (e && e.message ? e.message : e))))
                 }
-              }, (resolveErr) => {
-                dbg('fileIO', 'pickFileViaSAF plus.io.resolveLocalFileSystemURL(contentUri) 失败，回退 NIO ByteBuffer:', (resolveErr && resolveErr.message ? resolveErr.message : resolveErr))
-                nioByteBufferFallback()
-              })
-              return
-            } catch (e) {
-              dbg('fileIO', 'pickFileViaSAF plus.io.resolveLocalFileSystemURL 调用抛错，回退 NIO ByteBuffer:', (e && e.message ? e.message : e))
-              // fall through to NIO ByteBuffer
+              }
+              reader3.onerror = (errEvt) => {
+                finish(() => reject(new Error('异步 readAsDataURL 失败：content:// URI 在 5+ Runtime 上不支持 FileReader 读取。' + (errEvt && errEvt.target && errEvt.target.error ? JSON.stringify(errEvt.target.error) : ''))))
+              }
+              reader3.readAsDataURL(uriStr, 'UTF-8')
+            } catch (asyncErr) {
+              finish(() => reject(new Error('异步 readAsDataURL 构造失败：content:// URI 在 5+ Runtime 上不支持 FileReader。所有文件读取方式均已失败。' + (asyncErr && asyncErr.message ? ' ' + asyncErr.message : ''))))
             }
-          } else {
-            dbg('fileIO', 'pickFileViaSAF plus.io.FileReader 不存在，直接走 transferFrom 路径')
+            return
           }
 
-          // ===== 回退路径：FileChannel.transferFrom + readAsDataURL(cache) =====
-          // 如果主路径的 error callback 还没触发 nioByteBufferFallback，这里触发
-          nioByteBufferFallback()
-
-          function nioByteBufferFallback() {
-            // 防止双重调用（主路径错误回调 + 外层委托可能同时触发）
-            if (nioStarted) {
-              dbg('fileIO', 'pickFileViaSAF nioByteBufferFallback 跳过（已启动）')
-              return
-            }
-            nioStarted = true
-            dbg('fileIO', 'pickFileViaSAF >>> nioByteBufferFallback 入口 <<<')
-            // 用 main.getCacheDir() 拿缓存目录（同步，/data/data/<pkg>/cache，内部存储，不需要权限）
-            let cacheDir
-            try {
-              cacheDir = main.getCacheDir()
-              if (!cacheDir) {
-                // 回退到 getExternalCacheDir
-                const ctx = main.getApplicationContext()
-                cacheDir = ctx.getExternalCacheDir()
-              }
-              dbg('fileIO', 'pickFileViaSAF cacheDir=', cacheDir ? String(cacheDir) : 'null')
-            } catch (e) {
-              finish(() => reject(new Error('获取缓存目录失败：' + (e && e.message ? e.message : e))))
-              return
-            }
-            if (!cacheDir) {
-              finish(() => reject(new Error('获取缓存目录失败：cacheDir 为 null')))
-              return
-            }
-            try { cacheDir.mkdirs() } catch (e) { /* 可能已存在 */ }
-            copyAndRead({ docsDir: cacheDir })
-          }
-
-            function copyAndRead({ docsDir }) {
-              dbg('fileIO', 'pickFileViaSAF >>> copyAndRead 入口 deep <<<')
-              const File = plus.android.importClass('java.io.File')
-              const safeName = (name || 'pm-import-' + Date.now() + '.txt').replace(/[\\/:*?"<>|]/g, '_')
-              const javaFileName = 'pm-import-' + Date.now() + '-' + safeName
-              const outFile = new File(docsDir, javaFileName)
-              dbg('fileIO', 'pickFileViaSAF outFile=', String(outFile))
-              const outPath = String(outFile)
-
-              let input = null
-              try {
-                dbg('fileIO', 'pickFileViaSAF 打开 InputStream ...')
-                input = resolver.openInputStream(uri)
-                plus.android.importClass(input)
-                dbg('fileIO', 'pickFileViaSAF InputStream 打开成功')
-              } catch (e) {
-                dbg('fileIO', 'pickFileViaSAF 打开 InputStream 失败:', (e && e.message ? e.message : e))
-                finish(() => reject(new Error('打开源文件失败：' + (e && e.message ? e.message : e))))
-                return
-              }
-
-              // ===== 第 1 步：FileChannel.transferFrom 把 content:// 拷到 _doc 临时文件 =====
-              // // v7 失败根因：错用了 ReadableByteChannel.transferTo（接口根本没这方法）。
-              // 正确方法：FileChannel.transferFrom(ReadableByteChannel src, long position, long count)
-              // - outputChannel 是 FileChannel（FileOutputStream.getChannel() 返回 FileChannel）
-              // - inputChannel 是 ReadableByteChannel（Channels.newChannel(input) 返回）
-              // - 参数全 long 值类型，5+ Runtime 桥层不代理任何 byte[]
-              // - NIO 内部用 sendfile/splice 系统调用，所有字节流在 Java native 层完成
-              // **完全绕开 v1-v8 失败的 byte[] 写回陷阱 / int 替换 / Files.copy stub 等 bug**
-              let total = 0
-              let inputChannel = null
-              let outputChannel = null
-              let output = null
-              try {
-                dbg('fileIO', 'pickFileViaSAF >>> FileChannel.transferFrom 开始 size=', size, ' <<<')
-                const FileOutputStream = plus.android.importClass('java.io.FileOutputStream')
-                output = new FileOutputStream(outFile)
-                const Channels = plus.android.importClass('java.nio.channels.Channels')
-                inputChannel = Channels.newChannel(input)
-                outputChannel = output.getChannel()  // FileChannel
-                const Long = plus.android.importClass('java.lang.Long')
-                dbg('fileIO', 'pickFileViaSAF transferFrom Channels 创建成功')
-                // 分块 transferFrom，每块最多 64MB（避免一次传 Long.MAX_VALUE 桥层报错）
-                const CHUNK_SIZE = 64 * 1024 * 1024
-                let pos = 0
-                let safety = 1024  // 最多循环 1024 次防死循环
-                while (safety-- > 0) {
-                  const posLong = Long.valueOf(pos)
-                  const countLong = Long.valueOf(CHUNK_SIZE)
-                  const transferred = outputChannel.transferFrom(inputChannel, posLong, countLong)
-                  let tx
-                  if (typeof transferred === 'number') tx = transferred
-                  else if (transferred && typeof transferred.longValue === 'function') tx = transferred.longValue()
-                  else tx = Number(transferred) || 0
-                  if (tx <= 0) break
-                  total += tx
-                  pos += tx
-                  if (size > 0 && total >= size) break
-                }
-                outputChannel.close()
-                inputChannel.close()
-                output.close()
-                dbg('fileIO', 'pickFileViaSAF FileChannel.transferFrom 完成 total=', total, 'expectedSize=', size, 'outFile=', String(outFile))
-              } catch (eB) {
-                // FileChannel.transferFrom 不可用（5+ Runtime 桥层把 FileChannel 降级为 WritableByteChannel 接口，该接口没 transferFrom）
-                dbg('fileIO', 'pickFileViaSAF FileChannel.transferFrom 失败，回退 ByteBuffer:', (eB && eB.message ? eB.message : eB))
-                try { inputChannel ? inputChannel.close() : null } catch (err) {}
-                try { outputChannel ? outputChannel.close() : null } catch (err) {}
-                try { output ? output.close() : null } catch (err) {}
-                try { input.close() } catch (err) {}
-                try { outFile.delete() } catch (err) {}
-                // 重新打开 InputStream，用 NIO ByteBuffer 拷贝
-                try {
-                  input = resolver.openInputStream(uri)
-                  plus.android.importClass(input)
-                  const FileOutputStream2 = plus.android.importClass('java.io.FileOutputStream')
-                  const output2 = new FileOutputStream2(outFile)
-                  const ByteBuffer = plus.android.importClass('java.nio.ByteBuffer')
-                  const Channels2 = plus.android.importClass('java.nio.channels.Channels')
-                  const inputChannel2 = Channels2.newChannel(input)
-                  const outputChannel2 = Channels2.newChannel(output2)
-                  const CHUNK = 64 * 1024
-                  const buf = ByteBuffer.allocate(CHUNK)
-                  let read
-                  total = 0
-                  while ((read = inputChannel2.read(buf)) !== -1) {
-                    buf.flip()
-                    const written = outputChannel2.write(buf)
-                    if (typeof written === 'number') total += written
-                    else if (written && typeof written.longValue === 'function') total += written.longValue()
-                    buf.clear()
-                    if (size > 0 && total >= size) break
-                  }
-                  inputChannel2.close()
-                  outputChannel2.close()
-                  output2.close()
-                  dbg('fileIO', 'pickFileViaSAF ByteBuffer 回退复制完成 total=', total, 'expectedSize=', size)
-                } catch (eBB) {
-                  try { input.close() } catch (err) {}
-                  try { outFile.delete() } catch (err) {}
-                  finish(() => reject(new Error('ByteBuffer 回退复制也失败 (transferFrom: ' + (eB && eB.message ? eB.message : eB) + ') (ByteBuffer: ' + (eBB && eBB.message ? eBB.message : eBB) + ')')))
-                  return
-                }
-              }
-
-              try { input.close() } catch (e) { /* noop */ }
-
-              if (size > 0 && total === 0) {
-                try { outFile.delete() } catch (e) {}
-                finish(() => reject(new Error('拷贝得到 0 字节，期望 size=' + size + '。SAF provider 不支持')))
-                return
-              }
-
-              // ===== 第 2 步：plus.io.FileReader.readAsDataURL 读缓存区临时文件 =====
-              // 用 file:// 绝对路径（缓存目录是 /data/data/<pkg>/cache，内部存储不被 Scoped Storage 限制）
-              const fileURL = 'file://' + outPath
-              dbg('fileIO', 'pickFileViaSAF >>> readAsDataURL fileURL=', fileURL, ' <<<')
-              try {
-                let dataURL
-                let usedAsync = false
-                try {
-                  const reader = new plus.io.FileReader()
-                  // 同步 API: readAsDataURL(path, encoding) 直接返回 String
-                  dbg('fileIO', 'pickFileViaSAF 调用 readAsDataURL(同步) ...')
-                  dataURL = reader.readAsDataURL(fileURL, 'UTF-8')
-                  dbg('fileIO', 'pickFileViaSAF readAsDataURL 返回 dataURL=', dataURL ? (dataURL.length > 60 ? dataURL.substring(0,60)+'...' : dataURL) : 'null')
-                  if (dataURL == null) {
-                    // 异步 API
-                    usedAsync = true
-                    dbg('fileIO', 'pickFileViaSAF readAsDataURL 返回 null，尝试异步 onloadend')
-                    reader.onloadend = (evt) => {
-                      try {
-                        const r = evt && evt.target && evt.target.result
-                        const s2 = String(r || '')
-                        const c2 = s2.indexOf(',')
-                        const b2 = c2 >= 0 ? s2.slice(c2 + 1) : s2
-                        if (!b2) {
-                          dbg('fileIO', 'pickFileViaSAF 异步 readAsDataURL 返回空，回退 baos.toString')
-                          try { outFile.delete() } catch (e) {}
-                          readWithBaos()
-                          return
-                        }
-                        dbg('fileIO', 'pickFileViaSAF 成功（异步）base64Len=', b2.length, 'name=', name, 'size=', size)
-                        try { outFile.delete() } catch (e) {}
-                        finish(() => resolve({
-                          name: name || 'unknown',
-                          size: size,
-                          type: mimeType || '*/*',
-                          base64Content: b2,
-                        }))
-                      } catch (e) {
-                        dbg('fileIO', 'pickFileViaSAF 异步 onloadend 异常，回退 baos.toString:', (e && e.message ? e.message : e))
-                        try { outFile.delete() } catch (err) {}
-                        readWithBaos()
-                      }
-                    }
-                    reader.onerror = (errEvt) => {
-                      dbg('fileIO', 'pickFileViaSAF 异步 readAsDataURL 失败，回退 baos.toString:', (errEvt && errEvt.target && errEvt.target.error ? JSON.stringify(errEvt.target.error) : 'unknown'))
-                      try { outFile.delete() } catch (e) {}
-                      readWithBaos()
-                    }
-                    reader.readAsDataURL(fileURL, 'UTF-8')
-                  }
-                } catch (syncErr) {
-                  // 同步抛错，回退 baos.toString
-                  dbg('fileIO', 'pickFileViaSAF readAsDataURL 同步抛错，回退 baos.toString:', (syncErr && syncErr.message ? syncErr.message : syncErr))
-                  readWithBaos()
-                  return
-                }
-                if (usedAsync) return
-                const s = String(dataURL || '')
-                const comma = s.indexOf(',')
-                const base64 = comma >= 0 ? s.slice(comma + 1) : s
-                if (!base64) {
-                  dbg('fileIO', 'pickFileViaSAF readAsDataURL 同步返回空，回退 baos.toString')
-                  readWithBaos()
-                  return
-                }
-                dbg('fileIO', 'pickFileViaSAF 成功（同步）base64Len=', base64.length, 'name=', name, 'size=', size)
-                try { outFile.delete() } catch (e) {}
-                finish(() => resolve({
-                  name: name || 'unknown',
-                  size: size,
-                  type: mimeType || '*/*',
-                  base64Content: base64,
-                }))
-              } catch (e) {
-                dbg('fileIO', 'pickFileViaSAF readAsDataURL 处理异常，回退 baos.toString:', (e && e.message ? e.message : e))
-                try { outFile.delete() } catch (err) {}
-                readWithBaos()
-              }
-
-              // ===== 备份：baos.toString('UTF-8') 读字符串 + JS btoa 转 base64 =====
-              function readWithBaos() {
-                dbg('fileIO', 'pickFileViaSAF >>> readWithBaos 入口 <<<')
-                let text = ''
-                try {
-                  const FileInputStream = plus.android.importClass('java.io.FileInputStream')
-                  const ByteArrayOutputStream = plus.android.importClass('java.io.ByteArrayOutputStream')
-                  const ByteBuffer = plus.android.importClass('java.nio.ByteBuffer')
-                  const Channels = plus.android.importClass('java.nio.channels.Channels')
-                  const fis = new FileInputStream(outFile)
-                  const baos = new ByteArrayOutputStream()
-                  const readCh = Channels.newChannel(fis)
-                  const writeCh = Channels.newChannel(baos)
-                  const CHUNK = 64 * 1024
-                  const buf = ByteBuffer.allocate(CHUNK)
-                  let read
-                  while ((read = readCh.read(buf)) !== -1) {
-                    buf.flip()
-                    writeCh.write(buf)
-                    buf.clear()
-                  }
-                  readCh.close()
-                  writeCh.close()
-                  fis.close()
-                  text = baos.toString('UTF-8')
-                  dbg('fileIO', 'pickFileViaSAF baos.toString 完成 text.length=', text.length, 'expectedSize=', size, 'ffdCount=', (text.match(/\uFFFD/g) || []).length)
-                } catch (eC) {
-                  try { outFile.delete() } catch (e) {}
-                  finish(() => reject(new Error('baos.toString 读取失败：' + (eC && eC.message ? eC.message : eC))))
-                  return
-                }
-
-                try { outFile.delete() } catch (e) { /* noop */ }
-
-                let base64
-                try {
-                  const bytes = new TextEncoder().encode(text)
-                  let binary = ''
-                  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i])
-                  base64 = btoa(binary)
-                } catch (eD) {
-                  finish(() => reject(new Error('编码 base64 失败：' + (eD && eD.message ? eD.message : eD))))
-                  return
-                }
-
-                dbg('fileIO', 'pickFileViaSAF 成功（baos.toString 回退）name=', name, 'size=', size, 'textLen=', text.length, 'base64Len=', base64.length)
-                finish(() => resolve({
-                  name: name || 'unknown',
-                  size: size,
-                  type: mimeType || '*/*',
-                  base64Content: base64,
-                }))
-              }
-            }
+          finish(() => reject(new Error('plus.io.FileReader 不存在，无法读取文件')))
         } catch (e) {
           finish(() => reject(new Error('读取文件失败：' + (e && e.message ? e.message : e))))
         }
