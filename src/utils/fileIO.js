@@ -207,12 +207,18 @@ export function saveTextFileViaSAF(fileName, text, mimeType = 'text/plain') {
           plus.android.importClass(resolver)
           const os = resolver.openOutputStream(uri)
           plus.android.importClass(os)
-          const OutputStreamWriter = plus.android.importClass('java.io.OutputStreamWriter')
-          const writer = new OutputStreamWriter(os, 'UTF-8')
-          plus.android.importClass(writer)
-          writer.write(text)
-          writer.flush()
-          writer.close()
+          // 关键：不要用 OutputStreamWriter + writer.write(JS String) 这条路径。
+          // 5+ Runtime 把 JS UTF-16 字符串透传给 Java Writer 时，桥层在不同 Android 版本上
+          // 偶尔会把字符写成乱码或截断，导致导出的 .txt 无法被 JSON.parse 解析。
+          // 改为 JS 端 TextEncoder 编码为 UTF-8 字节，再转成 Java byte[] 直接写 OutputStream，
+          // 整条链路没有任何字符集转换，断绝编码不一致的可能。
+          const bytes = new TextEncoder().encode(text)
+          const byteArr = createJavaByteArray(bytes.length)
+          for (let i = 0; i < bytes.length; i++) {
+            byteArr[i] = bytes[i]
+          }
+          os.write(byteArr)
+          os.flush()
           os.close()
           let shown = fileName
           try {
