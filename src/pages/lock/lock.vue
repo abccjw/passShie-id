@@ -309,7 +309,7 @@ async function tryBiometricUnlock() {
       </view>
 
       <!-- 底部提示 -->
-      <view class="hint">主密码遗忘后不可找回，请妥善保存加密导出或恢复短语</view>
+      <view class="hint">主密码遗忘后不可找回，请记住密码</view>
 
       <t-dialog
         :visible="resetVisible"

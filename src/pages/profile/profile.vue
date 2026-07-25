@@ -138,7 +138,10 @@ function lockNow() {
       </view>
     </view>
 
-    <view class="group">
+    <!-- 备份：暂时隐藏（导入导出在 5+ Runtime + Android 15 + targetSdkVersion≥29 下无法工作；
+         唯一长期解是将 manifest.json 的 distribute.android.targetSdkVersion 降级到 28，
+         之后去掉 v-if="false" 即可恢复整个「备份」分组） -->
+    <view v-if="false" class="group">
       <view class="group-title">备份</view>
       <view class="card">
         <t-cell
