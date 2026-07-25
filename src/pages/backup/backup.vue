@@ -220,14 +220,16 @@ function formatDate(d) {
       <t-button theme="default" size="large" block @click="showRecovery">查看恢复短语</t-button>
     </view>
 
-    <view class="group-title">明文 JSON（账号 / 备忘录）</view>
-    <view class="card block">
+    <!-- 明文 JSON 导入导出已隐藏（v9.x 在 Android 15 + targetSdkVersion >= 29 + 5+ Runtime 组合下 content:// URI 无法被任何 plus.io API 识别）。
+         如需恢复，把下面 v-if="false" 改成 v-if="true"，同时需将 manifest.json 的 targetSdkVersion 降至 28 -->
+    <view class="group-title" v-if="false">明文 JSON（账号 / 备忘录）</view>
+    <view class="card block" v-if="false">
       <view class="b-title">导出密码与备忘录</view>
       <view class="b-desc">导出为可读的 .txt 文件（内容为 JSON 格式，不含动态验证码），可用于查看或跨设备迁移。文件为明文，请妥善保管。</view>
       <t-button theme="default" size="large" block :loading="exporting" @click="exportPlain">导出 TXT 文件（JSON 内容）</t-button>
     </view>
 
-    <view class="card block">
+    <view class="card block" v-if="false">
       <view class="b-title">导入密码与备忘录</view>
       <view class="b-desc">选择此前导出的 .txt 文件（JSON 内容），按标题/账号去重恢复（已存在则更新）。导入前建议先做一次加密导出以防万一。</view>
       <t-button theme="default" size="large" block :loading="importing" @click="importPlain">选择 TXT 文件导入</t-button>
