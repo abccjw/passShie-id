@@ -339,35 +339,37 @@ export function pickFileViaSAF(mimeType = '*/*') {
             }
           } catch (metaErr) { /* noop */ }
 
-          const rawUri = uri  // 原生 Android Uri 对象，不要 toString()！
+          const rawUri = uri  // 原生 Android Uri 对象
           const uriStr = rawUri.toString ? rawUri.toString() : String(rawUri)
           dbg('fileIO', 'pickFileViaSAF SAF 返回 uri=', uriStr, 'name=', name, 'size=', size)
 
-          // ===== v9.8 专家方案：resolveLocalFileSystemURL(uri对象) + copyTo(_doc) + readAsDataURL =====
-          // 关键纠正（v9.2 失败根因）：plus.io.resolveLocalFileSystemURL 必须传 **原生 Android Uri 对象**
-          // （data.getData() 返回值），不能传 toString() 字符串！传字符串 5+ Runtime 不识别，报"路径不存在"。
-          //
-          // 流程：content:// Uri 对象 → resolveLocalFileSystemURL 拿 sourceEntry
-          //   → sourceEntry.copyTo(_doc/temp.txt) 复制到沙盒 → readAsDataURL(_doc/temp.txt) 读 base64
-          //   → 清理临时文件 → 返回 base64
-          //
-          // 专家明确：❌ 不要再对 content:// 直接调 readAsDataURL（怎么调用都是空/null）
-          //          ✅ 必须先 copyTo 到沙盒再读
-          dbg('fileIO', 'pickFileViaSAF >>> resolveLocalFileSystemURL(Uri对象) <<<')
+          // ===== v9.9：2 参数 resolveLocalFileSystemURL + 超时保护 =====
+          // v9.8 报"setTimeout is not a function"——3 参数版内部引用了 setTimeout，本机不可用。
+          // 改用 2 参数版 + 5 秒超时自行 reject。
+          dbg('fileIO', 'pickFileViaSAF >>> resolveLocalFileSystemURL(Uri对象,2参数) <<<')
+          let resolveTimedOut = false
+          const resolveTimer = setTimeout(() => {
+            if (!resolveTimedOut) {
+              resolveTimedOut = true
+              dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL 超时（5秒）')
+              finish(() => reject(new Error('resolveLocalFileSystemURL 超时。content:// Uri 在当前 5+ Runtime 上不可用。可尝试降级 targetSdkVersion 到 28。')))
+            }
+          }, 5000)
           try {
-            plus.io.resolveLocalFileSystemURL(rawUri, (sourceEntry) => {
-              dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL 成功，sourceEntry.isFile=', sourceEntry.isFile)
-              if (!sourceEntry.isFile) {
+            plus.io.resolveLocalFileSystemURL(rawUri, function(sourceEntry) {
+              if (resolveTimedOut) return
+              clearTimeout(resolveTimer)
+              resolveTimedOut = true
+              dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL 成功 sourceEntry.isFile=', sourceEntry ? sourceEntry.isFile : 'N/A')
+              if (!sourceEntry || !sourceEntry.isFile) {
                 return finish(() => reject(new Error('content:// URI 解析结果不是文件')))
               }
 
-              // 拿到 _doc 目标目录
               plus.io.requestFileSystem(plus.io.PRIVATE_DOC, (fs) => {
                 const tempName = 'pm-import-' + Date.now() + '-' + (name || 'file.txt')
                 dbg('fileIO', 'pickFileViaSAF copyTo _doc/', tempName)
                 sourceEntry.copyTo(fs.root, tempName, (copiedEntry) => {
                   dbg('fileIO', 'pickFileViaSAF copyTo 成功 fullPath=', copiedEntry.fullPath)
-                  // 读 _doc 沙盒文件
                   readSandBoxFile(copiedEntry.fullPath || ('_doc/' + tempName))
                 }, (copyErr) => {
                   dbg('fileIO', 'pickFileViaSAF copyTo 失败:', (copyErr && copyErr.message ? copyErr.message : copyErr))
@@ -376,13 +378,14 @@ export function pickFileViaSAF(mimeType = '*/*') {
               }, (fsErr) => {
                 finish(() => reject(new Error('获取 _doc 失败：' + (fsErr && fsErr.message ? fsErr.message : fsErr))))
               })
-            }, (resolveErr) => {
-              dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL(Uri对象) 失败:', (resolveErr && resolveErr.message ? resolveErr.message : resolveErr))
-              finish(() => reject(new Error('resolveLocalFileSystemURL(Uri对象) 失败：content:// URI 在 5+ Runtime 上不支持 resolveLocalFileSystemURL。可尝试降级 targetSdkVersion。' + (resolveErr && resolveErr.message ? ' ' + resolveErr.message : ''))))
             })
           } catch (e) {
+            if (!resolveTimedOut) {
+              clearTimeout(resolveTimer)
+              resolveTimedOut = true
+            }
             dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL 调用抛错:', (e && e.message ? e.message : e))
-            finish(() => reject(new Error('resolveLocalFileSystemURL 调用失败：' + (e && e.message ? e.message : e))))
+            finish(() => reject(new Error('resolveLocalFileSystemURL 失败：' + (e && e.message ? e.message : e))))
           }
 
           function readSandBoxFile(filePath) {
