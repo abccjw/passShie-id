@@ -339,86 +339,98 @@ export function pickFileViaSAF(mimeType = '*/*') {
             }
           } catch (metaErr) { /* noop */ }
 
-          const uriStr = uri.toString ? uri.toString() : String(uri)
+          const rawUri = uri  // 原生 Android Uri 对象，不要 toString()！
+          const uriStr = rawUri.toString ? rawUri.toString() : String(rawUri)
           dbg('fileIO', 'pickFileViaSAF SAF 返回 uri=', uriStr, 'name=', name, 'size=', size)
 
-          // ===== v9.7 终极方案：直接 readAsDataURL(contentUri) =====
-          // v9.1-v9.6 反复验证失败：5+ Runtime 桥层对 NIO Channel 全部方法（transferFrom、
-          // read(ByteBuffer)、write(ByteBuffer)）都不支持。专家分析确认：5+ Runtime 新版彻底
-          // 废弃了 Java NIO Channel API，项目不能用这套方案继续折腾。
+          // ===== v9.8 专家方案：resolveLocalFileSystemURL(uri对象) + copyTo(_doc) + readAsDataURL =====
+          // 关键纠正（v9.2 失败根因）：plus.io.resolveLocalFileSystemURL 必须传 **原生 Android Uri 对象**
+          // （data.getData() 返回值），不能传 toString() 字符串！传字符串 5+ Runtime 不识别，报"路径不存在"。
           //
-          // v9.7 方案：直接用 plus.io.FileReader.readAsDataURL(contentUri, 'UTF-8') 读取
-          // SAF 授权拿到的 content:// URI。5+ Runtime native 内部对 FileReader 实现可能
-          // 走 ContentResolver + JNI 调 java.io（不经过 JS 桥层），且 content:// URI 是
-          // 用户主动 SAF 授权的，绕开 Android 10+/15 Scoped Storage 限制。
-          // 失败回退 readAsText(contentUri) + JS TextEncoder + btoa。
-          if (typeof plus.io.FileReader === 'function') {
-            dbg('fileIO', 'pickFileViaSAF >>> readAsDataURL(contentUri) 同步 <<<')
-            let dataURL = null
+          // 流程：content:// Uri 对象 → resolveLocalFileSystemURL 拿 sourceEntry
+          //   → sourceEntry.copyTo(_doc/temp.txt) 复制到沙盒 → readAsDataURL(_doc/temp.txt) 读 base64
+          //   → 清理临时文件 → 返回 base64
+          //
+          // 专家明确：❌ 不要再对 content:// 直接调 readAsDataURL（怎么调用都是空/null）
+          //          ✅ 必须先 copyTo 到沙盒再读
+          dbg('fileIO', 'pickFileViaSAF >>> resolveLocalFileSystemURL(Uri对象) <<<')
+          try {
+            plus.io.resolveLocalFileSystemURL(rawUri, (sourceEntry) => {
+              dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL 成功，sourceEntry.isFile=', sourceEntry.isFile)
+              if (!sourceEntry.isFile) {
+                return finish(() => reject(new Error('content:// URI 解析结果不是文件')))
+              }
+
+              // 拿到 _doc 目标目录
+              plus.io.requestFileSystem(plus.io.PRIVATE_DOC, (fs) => {
+                const tempName = 'pm-import-' + Date.now() + '-' + (name || 'file.txt')
+                dbg('fileIO', 'pickFileViaSAF copyTo _doc/', tempName)
+                sourceEntry.copyTo(fs.root, tempName, (copiedEntry) => {
+                  dbg('fileIO', 'pickFileViaSAF copyTo 成功 fullPath=', copiedEntry.fullPath)
+                  // 读 _doc 沙盒文件
+                  readSandBoxFile(copiedEntry.fullPath || ('_doc/' + tempName))
+                }, (copyErr) => {
+                  dbg('fileIO', 'pickFileViaSAF copyTo 失败:', (copyErr && copyErr.message ? copyErr.message : copyErr))
+                  finish(() => reject(new Error('copyTo 失败：' + (copyErr && copyErr.message ? copyErr.message : copyErr))))
+                })
+              }, (fsErr) => {
+                finish(() => reject(new Error('获取 _doc 失败：' + (fsErr && fsErr.message ? fsErr.message : fsErr))))
+              })
+            }, (resolveErr) => {
+              dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL(Uri对象) 失败:', (resolveErr && resolveErr.message ? resolveErr.message : resolveErr))
+              finish(() => reject(new Error('resolveLocalFileSystemURL(Uri对象) 失败：content:// URI 在 5+ Runtime 上不支持 resolveLocalFileSystemURL。可尝试降级 targetSdkVersion。' + (resolveErr && resolveErr.message ? ' ' + resolveErr.message : ''))))
+            })
+          } catch (e) {
+            dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL 调用抛错:', (e && e.message ? e.message : e))
+            finish(() => reject(new Error('resolveLocalFileSystemURL 调用失败：' + (e && e.message ? e.message : e))))
+          }
+
+          function readSandBoxFile(filePath) {
+            dbg('fileIO', 'pickFileViaSAF >>> readAsDataURL 沙盒文件 filePath=', filePath, ' <<<')
+            // 沙盒路径（_doc/xxx），不受 Scoped Storage 限制
             try {
               const reader = new plus.io.FileReader()
-              dataURL = reader.readAsDataURL(uriStr, 'UTF-8')
+              const dataURL = reader.readAsDataURL(filePath, 'UTF-8')
               dbg('fileIO', 'pickFileViaSAF readAsDataURL 返回=', dataURL ? (dataURL.length > 80 ? dataURL.substring(0,80)+'...' : dataURL) : 'null')
-            } catch (syncErr) {
-              dbg('fileIO', 'pickFileViaSAF readAsDataURL 同步抛错:', (syncErr && syncErr.message ? syncErr.message : syncErr))
-            }
-
-            if (dataURL != null && dataURL.length > 0) {
-              const comma = dataURL.indexOf(',')
-              const base64 = comma >= 0 ? dataURL.slice(comma + 1) : dataURL
-              if (base64) {
-                const sizeFromB64 = Math.floor(base64.length * 3 / 4) - (base64.endsWith('==') ? 2 : (base64.endsWith('=') ? 1 : 0))
-                dbg('fileIO', 'pickFileViaSAF 成功（readAsDataURL 同步）base64Len=', base64.length, 'size≈', sizeFromB64)
-                finish(() => resolve({
-                  name: name || 'unknown',
-                  size: sizeFromB64,
-                  type: mimeType || '*/*',
-                  base64Content: base64,
-                }))
-                return
+              if (dataURL != null && dataURL.length > 0) {
+                const comma = dataURL.indexOf(',')
+                const base64 = comma >= 0 ? dataURL.slice(comma + 1) : dataURL
+                if (base64) {
+                  const sizeFromB64 = Math.floor(base64.length * 3 / 4) - (base64.endsWith('==') ? 2 : (base64.endsWith('=') ? 1 : 0))
+                  dbg('fileIO', 'pickFileViaSAF 成功（沙盒同步）base64Len=', base64.length, 'size≈', sizeFromB64)
+                  // 清理临时文件
+                  try {
+                    plus.io.resolveLocalFileSystemURL(filePath, (entry) => { entry.remove(function(){},function(){}) }, function(){})
+                  } catch (e) {}
+                  finish(() => resolve({
+                    name: name || 'unknown',
+                    size: sizeFromB64,
+                    type: mimeType || '*/*',
+                    base64Content: base64,
+                  }))
+                  return
+                }
               }
+            } catch (syncErr) {
+              dbg('fileIO', 'pickFileViaSAF readAsDataURL 沙盒同步抛错:', (syncErr && syncErr.message ? syncErr.message : syncErr))
             }
 
-            // 同步 readAsDataURL 失败或返回空，尝试 readAsText
-            dbg('fileIO', 'pickFileViaSAF >>> readAsText(contentUri) 回退 <<<')
+            // 同步失败，尝试异步
+            dbg('fileIO', 'pickFileViaSAF >>> readAsDataURL 沙盒异步 <<<')
             try {
               const reader2 = new plus.io.FileReader()
-              const text = reader2.readAsText(uriStr, 'UTF-8')
-              dbg('fileIO', 'pickFileViaSAF readAsText 返回 text.length=', text ? text.length : 0)
-              if (text && text.length > 0) {
-                // JS 端把 UTF-8 字符串转 base64
-                const bytes = new TextEncoder().encode(text)
-                let binary = ''
-                for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i])
-                const base64 = btoa(binary)
-                dbg('fileIO', 'pickFileViaSAF 成功（readAsText 回退）base64Len=', base64.length)
-                finish(() => resolve({
-                  name: name || 'unknown',
-                  size: bytes.length,
-                  type: mimeType || '*/*',
-                  base64Content: base64,
-                }))
-                return
-              }
-            } catch (textErr) {
-              dbg('fileIO', 'pickFileViaSAF readAsText 失败:', (textErr && textErr.message ? textErr.message : textErr))
-            }
-
-            // readAsDataURL 和 readAsText 都失败，尝试异步 readAsDataURL
-            dbg('fileIO', 'pickFileViaSAF >>> readAsDataURL(contentUri) 异步 <<<')
-            try {
-              const reader3 = new plus.io.FileReader()
-              reader3.onloadend = (evt) => {
+              reader2.onloadend = (evt) => {
                 try {
                   const r = evt && evt.target && evt.target.result
                   const s2 = String(r || '')
                   const c2 = s2.indexOf(',')
                   const b2 = c2 >= 0 ? s2.slice(c2 + 1) : s2
                   if (!b2) {
-                    finish(() => reject(new Error('异步 readAsDataURL 返回空；content:// URI 在 5+ Runtime 上不支持 FileReader 读取。请考虑降级 targetSdkVersion 或升级 5+ Runtime')))
+                    finish(() => reject(new Error('沙盒异步 readAsDataURL 返回空')))
                     return
                   }
-                  dbg('fileIO', 'pickFileViaSAF 成功（异步）base64Len=', b2.length)
+                  dbg('fileIO', 'pickFileViaSAF 成功（沙盒异步）base64Len=', b2.length)
+                  try { plus.io.resolveLocalFileSystemURL(filePath, (entry)=>{entry.remove(function(){},function(){})}, function(){}) } catch(e){}
                   finish(() => resolve({
                     name: name || 'unknown',
                     size: Math.floor(b2.length * 3 / 4),
@@ -426,20 +438,17 @@ export function pickFileViaSAF(mimeType = '*/*') {
                     base64Content: b2,
                   }))
                 } catch (e) {
-                  finish(() => reject(new Error('异步 onloadend 失败：' + (e && e.message ? e.message : e))))
+                  finish(() => reject(new Error('沙盒异步 onloadend 失败：' + (e && e.message ? e.message : e))))
                 }
               }
-              reader3.onerror = (errEvt) => {
-                finish(() => reject(new Error('异步 readAsDataURL 失败：content:// URI 在 5+ Runtime 上不支持 FileReader 读取。' + (errEvt && errEvt.target && errEvt.target.error ? JSON.stringify(errEvt.target.error) : ''))))
+              reader2.onerror = (errEvt) => {
+                finish(() => reject(new Error('沙盒异步 readAsDataURL 失败：' + (errEvt && errEvt.target && errEvt.target.error ? JSON.stringify(errEvt.target.error) : ''))))
               }
-              reader3.readAsDataURL(uriStr, 'UTF-8')
+              reader2.readAsDataURL(filePath, 'UTF-8')
             } catch (asyncErr) {
-              finish(() => reject(new Error('异步 readAsDataURL 构造失败：content:// URI 在 5+ Runtime 上不支持 FileReader。所有文件读取方式均已失败。' + (asyncErr && asyncErr.message ? ' ' + asyncErr.message : ''))))
+              finish(() => reject(new Error('沙盒异步 readAsDataURL 失败：' + (asyncErr && asyncErr.message ? asyncErr.message : ''))))
             }
-            return
           }
-
-          finish(() => reject(new Error('plus.io.FileReader 不存在，无法读取文件')))
         } catch (e) {
           finish(() => reject(new Error('读取文件失败：' + (e && e.message ? e.message : e))))
         }
