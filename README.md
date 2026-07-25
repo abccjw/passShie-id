@@ -6,19 +6,6 @@
 
 <p align="center">基于 uni-app + TDesign 的账号 / 密码 / 备忘录本地加密管理 App。纯本地、单设备、离线运行，无后端、无云端，所有数据均在设备端加密存储。</p>
 
-## 应用截图
-
-<p align="center">
-  <img src="./images/0.jpg" width="240" alt="截图1">
-  <img src="./images/1.jpg" width="240" alt="截图2">
-  <img src="./images/2.jpg" width="240" alt="截图3">
-</p>
-<p align="center">
-  <img src="./images/3.jpg" width="240" alt="截图4">
-  <img src="./images/4.jpg" width="240" alt="截图5">
-  <img src="./images/5.jpg" width="240" alt="截图6">
-</p>
-
 ## 功能特性
 
 - **本地加密保险库**：AES-256-GCM + SM4-CTR + HMAC-SM3 双层 AEAD，主密钥经 PBKDF2 派生，密钥永不离开设备。
@@ -34,6 +21,19 @@
 - UI：TDesign for uni-app
 - 加密：`@noble/ciphers`、`@noble/hashes`、`sm-crypto`（国密 SM2/SM3/SM4）
 - 二维码：`qrcode-generator`
+
+## 应用截图
+
+<p align="center">
+  <img src="./images/0.jpg" width="170" alt="截图1">
+  <img src="./images/1.jpg" width="170" alt="截图2">
+  <img src="./images/2.jpg" width="170" alt="截图3">
+</p>
+<p align="center">
+  <img src="./images/3.jpg" width="170" alt="截图4">
+  <img src="./images/4.jpg" width="170" alt="截图5">
+  <img src="./images/5.jpg" width="170" alt="截图6">
+</p>
 
 ## 构建与运行
 
