@@ -329,100 +329,110 @@ export function pickFileViaSAF(mimeType = '*/*') {
               return finish(() => reject(new Error('plus.io.chooseFile 返回路径为空')))
             }
             dbg('fileIO', 'pickFileViaSAF plus.io.chooseFile 返回 path=', path)
-            // 5+ Runtime 已经把 content:// 拷到 _doc 临时文件，path 是相对 _doc 根的虚拟路径
-            plus.io.resolveLocalFileSystemURL(path, (entry) => {
-              try {
-                entry.file((file) => {
+            // 5+ Runtime 不同版本 chooseFile 实现差异：有的返回相对 _doc 根的虚拟路径（_doc/xxx），
+            // 有的返回绝对物理路径（/storage/...）。统一处理：
+            //   - 5+ 虚拟路径 (_doc/xxx, _documents/xxx) 直接传给 readAsDataURL
+            //   - 绝对物理路径 (/storage/..., /data/...) 加 file:// 前缀
+            //   - 已带 file:// 前缀的不再加
+            let fileURL
+            const name = path.lastIndexOf('/') >= 0 ? path.slice(path.lastIndexOf('/') + 1) : path
+            if (/^file:\/\//.test(path)) {
+              fileURL = path
+            } else if (/^_/.test(path)) {
+              // 5+ 虚拟路径
+              fileURL = path
+            } else if (/^\//.test(path)) {
+              fileURL = 'file://' + path
+            } else {
+              fileURL = path
+            }
+            dbg('fileIO', 'pickFileViaSAF readAsDataURL fileURL=', fileURL, 'name=', name)
+
+            // 5+ Runtime 的 plus.io.FileReader.readAsDataURL 是同步 API，直接返回 String。
+            // 5+ Runtime native 内部用 JNI CallXxxMethod 调 java.io.FileInputStream.read(byte[])，
+            // JNI native->Java 不经 JS 桥层 → bytes 完整。返回 base64 String 是纯 ASCII 永不损坏。
+            // 跳过 resolveLocalFileSystemURL + entry.file 两步：readAsDataURL 直接接受路径字符串。
+            let dataURL
+            let usedAsync = false
+            try {
+              const reader = new plus.io.FileReader()
+              // 5+ Runtime 2.0+ 是同步 API: readAsDataURL(pathOrFile, encoding) 直接返回 String
+              // 早期版本是异步 API: onloadend / onerror
+              dataURL = reader.readAsDataURL(fileURL, 'UTF-8')
+              if (dataURL == null) {
+                // 同步 API 返回 null，说明该版本是异步 API，尝试 onloadend
+                usedAsync = true
+                reader.onloadend = (evt) => {
                   try {
-                    // 5+ Runtime 的 plus.io.FileReader.readAsDataURL 是同步 API，直接返回 String
-                    // 5+ Runtime native 内部用 JNI 调 java.io 读字节 + base64 编码 + 同步返回
-                    let dataURL
-                    let usedAsync = false
-                    try {
-                      const reader = new plus.io.FileReader()
-                      // 5+ Runtime 2.0+ 是同步 API: readAsDataURL(file, encoding) 直接返回 String
-                      // 早期版本是异步 API: onloadend / onerror
-                      dataURL = reader.readAsDataURL(file, 'UTF-8')
-                      if (dataURL == null) {
-                        // 同步 API 返回 null，说明该版本是异步 API，尝试 onloadend
-                        usedAsync = true
-                        reader.onloadend = (evt) => {
-                          try {
-                            const r = evt && evt.target && evt.target.result
-                            const s2 = String(r || '')
-                            const c2 = s2.indexOf(',')
-                            const b2 = c2 >= 0 ? s2.slice(c2 + 1) : s2
-                            if (!b2) {
-                              return finish(() => reject(new Error('异步 readAsDataURL 返回空')))
-                            }
-                            dbg('fileIO', 'pickFileViaSAF 成功（异步）base64Len=', b2.length, 'name=', file.name, 'size=', file.size)
-                            finish(() => resolve({
-                              name: file.name || 'unknown',
-                              size: file.size,
-                              type: mimeType || '*/*',
-                              base64Content: b2,
-                            }))
-                          } catch (e) {
-                            finish(() => reject(new Error('异步 onloadend 失败：' + (e && e.message ? e.message : e))))
-                          }
-                        }
-                        reader.onerror = () => finish(() => reject(new Error('异步 readAsDataURL 失败')))
-                        reader.readAsDataURL(file, 'UTF-8')
-                      }
-                    } catch (syncErr) {
-                      // readAsDataURL 抛错，回退异步
-                      usedAsync = true
-                      try {
-                        const reader = new plus.io.FileReader()
-                        reader.onloadend = (evt) => {
-                          try {
-                            const r = evt && evt.target && evt.target.result
-                            const s2 = String(r || '')
-                            const c2 = s2.indexOf(',')
-                            const b2 = c2 >= 0 ? s2.slice(c2 + 1) : s2
-                            if (!b2) {
-                              return finish(() => reject(new Error('异步 readAsDataURL 返回空')))
-                            }
-                            dbg('fileIO', 'pickFileViaSAF 成功（异步回退）base64Len=', b2.length, 'name=', file.name, 'size=', file.size)
-                            finish(() => resolve({
-                              name: file.name || 'unknown',
-                              size: file.size,
-                              type: mimeType || '*/*',
-                              base64Content: b2,
-                            }))
-                          } catch (e) {
-                            finish(() => reject(new Error('异步 onloadend 回退失败：' + (e && e.message ? e.message : e))))
-                          }
-                        }
-                        reader.onerror = () => finish(() => reject(new Error('异步 readAsDataURL 回退失败')))
-                        reader.readAsDataURL(file, 'UTF-8')
-                      } catch (innerErr) {
-                        finish(() => reject(new Error('plus.io.FileReader 全部失败 (sync: ' + (syncErr && syncErr.message ? syncErr.message : syncErr) + ', async: ' + (innerErr && innerErr.message ? innerErr.message : innerErr) + ')')))
-                      }
+                    const r = evt && evt.target && evt.target.result
+                    const s2 = String(r || '')
+                    const c2 = s2.indexOf(',')
+                    const b2 = c2 >= 0 ? s2.slice(c2 + 1) : s2
+                    if (!b2) {
+                      return finish(() => reject(new Error('异步 readAsDataURL 返回空')))
                     }
-                    if (usedAsync) return
-                    // 同步 API 走这里
-                    const s = String(dataURL || '')
-                    const comma = s.indexOf(',')
-                    const base64 = comma >= 0 ? s.slice(comma + 1) : s
-                    if (!base64) {
-                      return finish(() => reject(new Error('plus.io.FileReader.readAsDataURL 返回空')))
-                    }
-                    dbg('fileIO', 'pickFileViaSAF 成功（同步）name=', file.name, 'size=', file.size, 'base64Len=', base64.length)
+                    dbg('fileIO', 'pickFileViaSAF 成功（异步）base64Len=', b2.length, 'name=', name)
                     finish(() => resolve({
-                      name: file.name || 'unknown',
-                      size: file.size,
+                      name: name || 'unknown',
+                      size: 0,
                       type: mimeType || '*/*',
-                      base64Content: base64,
+                      base64Content: b2,
                     }))
                   } catch (e) {
-                    finish(() => reject(new Error('FileReader 处理失败：' + (e && e.message ? e.message : e))))
+                    finish(() => reject(new Error('异步 onloadend 失败：' + (e && e.message ? e.message : e))))
                   }
-                }, (fileErr) => finish(() => reject(new Error('获取文件对象失败：' + (fileErr && fileErr.message ? fileErr.message : fileErr)))))
-              } catch (e) {
-                finish(() => reject(new Error('resolveLocalFileSystemURL callback 失败：' + (e && e.message ? e.message : e))))
+                }
+                reader.onerror = (errEvt) => finish(() => reject(new Error('异步 readAsDataURL 失败：' + (errEvt && errEvt.target && errEvt.target.error ? JSON.stringify(errEvt.target.error) : 'unknown'))))
+                reader.readAsDataURL(fileURL, 'UTF-8')
               }
-            }, (resolveErr) => finish(() => reject(new Error('解析路径失败：' + (resolveErr && resolveErr.message ? resolveErr.message : resolveErr)))))
+            } catch (syncErr) {
+              // 同步 readAsDataURL 抛错，回退异步
+              usedAsync = true
+              try {
+                const reader = new plus.io.FileReader()
+                reader.onloadend = (evt) => {
+                  try {
+                    const r = evt && evt.target && evt.target.result
+                    const s2 = String(r || '')
+                    const c2 = s2.indexOf(',')
+                    const b2 = c2 >= 0 ? s2.slice(c2 + 1) : s2
+                    if (!b2) {
+                      return finish(() => reject(new Error('异步 readAsDataURL（回退）返回空')))
+                    }
+                    dbg('fileIO', 'pickFileViaSAF 成功（异步回退）base64Len=', b2.length, 'name=', name)
+                    finish(() => resolve({
+                      name: name || 'unknown',
+                      size: 0,
+                      type: mimeType || '*/*',
+                      base64Content: b2,
+                    }))
+                  } catch (e) {
+                    finish(() => reject(new Error('异步 onloadend 回退失败：' + (e && e.message ? e.message : e))))
+                  }
+                }
+                reader.onerror = (errEvt) => finish(() => reject(new Error('异步 readAsDataURL（回退）失败：' + (errEvt && errEvt.target && errEvt.target.error ? JSON.stringify(errEvt.target.error) : 'unknown'))))
+                reader.readAsDataURL(fileURL, 'UTF-8')
+              } catch (innerErr) {
+                finish(() => reject(new Error('plus.io.FileReader 全部失败 (sync: ' + (syncErr && syncErr.message ? syncErr.message : syncErr) + ', async: ' + (innerErr && innerErr.message ? innerErr.message : innerErr) + ')')))
+              }
+            }
+            if (usedAsync) return
+            // 同步 API 走这里
+            const s = String(dataURL || '')
+            const comma = s.indexOf(',')
+            const base64 = comma >= 0 ? s.slice(comma + 1) : s
+            if (!base64) {
+              return finish(() => reject(new Error('plus.io.FileReader.readAsDataURL 返回空')))
+            }
+            // size 从 base64 长度反推（4 个 base64 字符 = 3 个字节）
+            const sizeFromB64 = Math.floor(base64.length * 3 / 4) - (base64.endsWith('==') ? 2 : (base64.endsWith('=') ? 1 : 0))
+            dbg('fileIO', 'pickFileViaSAF 成功（同步）name=', name, 'size≈', sizeFromB64, 'base64Len=', base64.length)
+            finish(() => resolve({
+              name: name || 'unknown',
+              size: sizeFromB64,
+              type: mimeType || '*/*',
+              base64Content: base64,
+            }))
           } catch (e) {
             finish(() => reject(new Error('chooseFile callback 失败：' + (e && e.message ? e.message : e))))
           }
