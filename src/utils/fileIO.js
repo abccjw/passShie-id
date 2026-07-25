@@ -313,28 +313,41 @@ export function pickFileViaSAF(mimeType = '*/*') {
 
           const input = resolver.openInputStream(uri)
           plus.android.importClass(input)
-          const ByteArrayOutputStream = plus.android.importClass('java.io.ByteArrayOutputStream')
-          const Base64 = plus.android.importClass('android.util.Base64')
-          const baos = new ByteArrayOutputStream()
-          // 关键：不能用 input.read(byte[]) 循环。
-          // 5+ Runtime 桥层把 JS 端 byte[] Proxy 转 Java 临时 byte[] 传给 InputStream.read()，
-          // Java 把数据写入**那个临时 byte[]**，但**不会写回** JS 端 Proxy —— JS 端 buf 永远是默认 0，
-          // 结果 baos.write(buf, 0, len) 写入的全 0，bytes 内容全 0，导入的文件变成全 0 字节。
-          // 用 input.read() 单字节 API + baos.write(int)：int 是值类型，桥层直接把 JS number 转
-          // Java int 传给 ByteArrayOutputStream.write(int)，绕开 Proxy 写回问题。
-          // 单字节读取性能可接受（438 字节 ≈ 438 次 JNI 调用 ≈ 几百毫秒）。
-          let b
-          let totalRead = 0
-          while ((b = input.read()) >= 0) {
-            baos.write(b)
-            totalRead++
+          // 关键：必须完全在 Java 内部做"字节流 → UTF-8 字符串"解码，再让桥层把 Java String 转 JS String。
+          // 之前两版都不稳：
+          //   v1 - input.read(byte[] buf) 循环：5+ Runtime 把 JS byte[] Proxy 转 Java 临时 byte[]，
+          //        写入不会写回 Proxy，bytes 全 0。
+          //   v2 - input.read() 单字节 + baos.write(int)：单字节 read 在桥层对 UTF-8 多字节字符
+          //        的中间字节处理有 bug，中间会丢/换字符（写入端 ffdCount=0，读取端却多 27 个
+          //        U+FFFD，9 处替换 → 标题中文全毁）。int 是值类型，但部分字节穿过 JNI 时
+          //        仍会被桥层误处理。
+          // v3 - InputStreamReader("UTF-8") + BufferedReader.readLine()：所有字节流读取与
+          //        UTF-8 解码都在 Java 内部完成，JS 端只接收 Java String（Java→JS String 桥层
+          //        在 5+ Runtime 上一直稳定，toast/表格/页面渲染都依赖它）。readLine 吃掉换行
+          //        不影响 JSON.parse。
+          const InputStreamReader = plus.android.importClass('java.io.InputStreamReader')
+          const BufferedReader = plus.android.importClass('java.io.BufferedReader')
+          const StandardCharsets = plus.android.importClass('java.nio.charset.StandardCharsets')
+          const isr = new InputStreamReader(input, StandardCharsets.UTF_8)
+          const reader = new BufferedReader(isr)
+          let text = ''
+          let lineCount = 0
+          let line
+          while ((line = reader.readLine()) !== null) {
+            text += line + '\n'
+            lineCount++
           }
-          const bytes = baos.toByteArray()
+          reader.close()
+          isr.close()
           input.close()
-          baos.close()
-          const base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
 
-          dbg('fileIO', 'pickFileViaSAF 成功 name=', name, 'size=', size || bytes.length, 'actualRead=', totalRead, 'type=', resolver.getType(uri) || mimeType, 'base64Len=', base64.length)
+          // JS 端把字符串编为 UTF-8 字节、再 base64，给上层 fileIO 接口（atob）使用
+          const bytes = new TextEncoder().encode(text)
+          let bin = ''
+          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i])
+          const base64 = btoa(bin)
+
+          dbg('fileIO', 'pickFileViaSAF 成功 name=', name, 'size=', size || bytes.length, 'lineCount=', lineCount, 'bytesLen=', bytes.length, 'type=', resolver.getType(uri) || mimeType, 'base64Len=', base64.length)
           resolve({
             name: name || 'unknown',
             size: size || bytes.length,
