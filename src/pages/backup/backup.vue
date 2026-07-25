@@ -30,6 +30,7 @@ import { requireUnlocked } from '@/utils/guard.js'
 import { addAuditLog, AuditTypes } from '@/services/auditLog.js'
 import { exportTextFile, importTextFile, saveTextFileViaSAF } from '@/utils/fileIO.js'
 import { toast, toastSuccess, toastError } from '@/utils/ui.js'
+import { dbg } from '@/utils/debug.js'
 
 const forced = ref(false)
 const exporting = ref(false)
@@ -136,26 +137,54 @@ async function importPlain() {
   }
   importing.value = true
   try {
-    const { content } = await importTextFile()
+    const pick = await importTextFile()
+    const content = pick.content
+    const bytesLen = pick.bytesLen
+    const hexHead = pick.hexHead
+    dbg('backup', 'importPlain bytesLen=', bytesLen, 'hexHead=', hexHead, 'contentLen=', content.length)
     let normalized = String(content || '').trim()
     // 去除 UTF-8 BOM（部分系统 TXT 编辑器会带）
     if (normalized.charCodeAt(0) === 0xFEFF) {
       normalized = normalized.slice(1)
     }
     let data
+    let parseMode = 'strict'
     try {
       data = JSON.parse(normalized)
     } catch (e) {
-      const preview = normalized.length > 100 ? normalized.slice(0, 100) + '…' : normalized
-      console.error('[backup] JSON.parse 失败，原始内容前 100 字符:', preview, e)
-      throw new Error('文件不是有效的 JSON：' + preview)
+      // 容错：尝试找首个 '{' 与末个 '}' 之间的内容，去掉 U+FFFD 与非法控制字符后再 parse
+      // 场景：导出链路在某些 5+ Runtime 桥层会把中文字节替换成 EF BF BD（U+FFFD），
+      //       或在文件末尾追加了非 ASCII 脏字节，导致整篇 JSON 不合法。
+      const first = normalized.indexOf('{')
+      const last = normalized.lastIndexOf('}')
+      if (first === -1 || last === -1 || last <= first) {
+        // 截取原始内容前 80 字符 + 错误消息，方便用户对照
+        const preview = normalized.length > 80 ? normalized.slice(0, 80) + '…' : normalized
+        console.error('[backup] JSON.parse 失败（非对象结构）: bytesLen=', bytesLen, 'hexHead=', hexHead, 'err=', e.message, 'preview=', preview)
+        throw new Error(`文件不是有效的 JSON：${e.message} | 前 80 字符: ${preview}`)
+      }
+      let cleaned = normalized.slice(first, last + 1)
+      // 移除 U+FFFD（被桥层替换的脏字符）
+      cleaned = cleaned.replace(/\uFFFD/g, '')
+      // 移除非法控制字符（除 \t \n \r），避免 JSON.parse 在字符串外遇到 \0 等
+      cleaned = cleaned.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+      try {
+        data = JSON.parse(cleaned)
+        parseMode = 'lenient'
+        dbg('backup', 'JSON.parse 严格失败后用容错解析成功，cleanedLen=', cleaned.length, '移除U+FFFD=', normalized.slice(first, last + 1).length - cleaned.length)
+      } catch (e2) {
+        const preview = (cleaned.length > 100 ? cleaned.slice(0, 100) + '…' : cleaned)
+        console.error('[backup] 容错解析仍失败: bytesLen=', bytesLen, 'hexHead=', hexHead, 'err=', e2.message, 'preview=', preview)
+        throw new Error(`文件不是有效的 JSON：${e2.message} | 已尝试截取 {...} 并清理 U+FFFD / 控制字符仍失败 | 前 100 字符: ${preview}`)
+      }
     }
     if (data.schema !== 'account-memo-plain') {
       throw new Error('不是本应用导出的密码/备忘录文件')
     }
     const res = await vault.importPlainEntries(data)
     addAuditLog(AuditTypes.IMPORT_PLAIN, 'success')
-    toast(`导入完成：新增${res.added} 更新${res.updated}${res.skipped ? ' 跳过' + res.skipped : ''}`)
+    const modeHint = parseMode === 'lenient' ? '（容错解析，原文件含损坏字符）' : ''
+    toast(`导入完成：新增${res.added} 更新${res.updated}${res.skipped ? ' 跳过' + res.skipped : ''} ${modeHint}`)
     uni.$emit('entryUpdated')
   } catch (e) {
     toastError(e, '导入失败')

@@ -116,6 +116,8 @@ export function importTextFile() {
     const bin = atob(base64Content)
     const bytes = new Uint8Array(bin.length)
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+    // 诊断日志：让 importPlain 失败时可定位是 BOM、编码、还是字节损坏
+    dbg('fileIO', 'importTextFile bytesLen=', bytes.length, 'head16=', Array.from(bytes.slice(0, 16)).map((b) => b.toString(16).padStart(2, '0')).join(' '), 'tail16=', Array.from(bytes.slice(-16)).map((b) => b.toString(16).padStart(2, '0')).join(' '))
     let content = new TextDecoder('utf-8').decode(bytes)
     content = String(content).trim()
     // 去除 UTF-8 BOM（部分系统/编辑器保存的 TXT 会带 BOM）
@@ -123,7 +125,9 @@ export function importTextFile() {
       content = content.slice(1)
     }
     if (!content) return Promise.reject(new Error('读取文件内容为空'))
-    return { name, content }
+    // 同时返回原始字节（hex 字符串），供上层做容错解析与诊断
+    const hexHead = Array.from(bytes.slice(0, 32)).map((b) => b.toString(16).padStart(2, '0')).join(' ')
+    return { name, content, bytesLen: bytes.length, hexHead }
   })
   // #endif
 
@@ -213,6 +217,7 @@ export function saveTextFileViaSAF(fileName, text, mimeType = 'text/plain') {
           // 改为 JS 端 TextEncoder 编码为 UTF-8 字节，再转成 Java byte[] 直接写 OutputStream，
           // 整条链路没有任何字符集转换，断绝编码不一致的可能。
           const bytes = new TextEncoder().encode(text)
+          dbg('fileIO', 'saveTextFileViaSAF textLen=', text.length, 'bytesLen=', bytes.length, 'head16=', Array.from(bytes.slice(0, 16)).map((b) => b.toString(16).padStart(2, '0')).join(' '), 'tail16=', Array.from(bytes.slice(-16)).map((b) => b.toString(16).padStart(2, '0')).join(' '), 'ffdCount=', (text.match(/\uFFFD/g) || []).length)
           const byteArr = createJavaByteArray(bytes.length)
           for (let i = 0; i < bytes.length; i++) {
             byteArr[i] = bytes[i]
