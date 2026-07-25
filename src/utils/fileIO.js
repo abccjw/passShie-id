@@ -264,72 +264,268 @@ export function pickFileViaSAF(mimeType = '*/*') {
   // #ifdef APP-PLUS
   return new Promise((resolve, reject) => {
     dbg('fileIO', 'pickFileViaSAF 开始 mimeType=', mimeType)
-    // 关键：放弃 java.io.InputStream 也放弃 webview document。v5 的 document.createElement 在
-    // uni-app App 端（5+ Runtime 沙箱化 webview）里 document 是 undefined，会报
-    // "Cannot read property 'createElement' of undefined"。
+    // 关键（v7，最终方案）：放弃所有 byte[] 引用类型参数。
+    // 用户诊断 + 多轮尝试确认：本机 5+ Runtime 桥层对**所有** byte[] 引用类型参数都用
+    // 默认全 0 临时数组替代，不论来源是 plus.android.newArray（Proxy）还是反射
+    // java.lang.reflect.Array.newInstance（Java 内部数组）。具体症状：
+    //   v1 - input.read(byte[]) 循环：Java 写入临时 byte[]，Proxy 永远全 0
+    //   v2 - input.read() 单字节 int：值类型不过桥层，但高字节 0x80-0xBF 被替换成 0xEFBFBD（27 个 U+FFFD）
+    //   v4 - 反射 newInstance 造的 Java 内部 byte[]：参数传给 Java 时仍被桥层代理为全 0 临时数组
+    //   v5 - document.createElement('input')：uni-app App 端 vue 页面 document 是 undefined
+    //   v6 - uni.chooseFile：用户这台 5+ Runtime 没这个 API（is not a function）
     //
-    // 用 uni-app 暴露的 JS API 走 5+ Runtime 自己的 IO：
-    //   1. uni.chooseFile 调起系统原生文件选择器（与 SAF 等价），返回临时文件路径
-    //   2. uni.getFileSystemManager().readFile({ encoding: 'base64' }) 在 5+ Runtime 自己的
-    //      native 层完成「读字节 + base64 编码」，不经过会损坏字节的 java.io.InputStream 桥层，
-    //      也完全不接触 document / window。
-    // 拿到的 base64 是纯 ASCII，过桥层传给 JS 永不损坏，再由 importTextFile 端的
-    // atob + TextDecoder('utf-8') 在 JS 端还原 UTF-8 字符串。
-    const restoreLock = () => {
+    // 唯一不受桥层影响的：值类型参数（int / long / String）+ 不经 5+ Runtime 桥层的 webview FS API。
+    // 本方案分两步：
+    //   1. 用 Android SAF 调起选择器（v1-v4 验证过选择器本身是 OK 的），拿到 content:// URI
+    //   2. 在 Java native 层用 java.nio.channels.FileChannel.transferTo(position, count, target)
+    //      把 content:// 流式拷贝到应用私有目录下的临时文件。transferTo 参数全是 long 值类型，
+    //      5+ Runtime 桥层不需要代理任何 byte[]。NIO 内部用 sendfile/splice 系统调用，**完全不
+    //      接触任何 JS 桥层**，字节流在 Java native 层完成 → 文件内容完整。
+    //   3. 用 plus.io.FileReader.readAsDataURL 读临时文件 → base64 data URL（5+ Runtime 自己的
+    //      webview FS API，绕开 java.io.InputStream 桥层）。base64 是纯 ASCII，过桥层绝不损坏。
+    //   4. importTextFile 端 atob + TextDecoder('utf-8') 还原 UTF-8 字符串，中文完整。
+    if (plus.os.name !== 'Android') {
+      return reject(new Error('系统文件选择当前仅支持 Android'))
+    }
+    try {
+      const main = plus.android.runtimeMainActivity()
+      const restoreLock = () => {
+        try {
+          if (typeof vault !== 'undefined' && vault && typeof vault.setSuppressBackgroundLock === 'function') {
+            vault.setSuppressBackgroundLock(false)
+          }
+        } catch (e) { /* noop */ }
+      }
+      const Intent = plus.android.importClass('android.content.Intent')
+      const intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+      intent.addCategory(Intent.CATEGORY_OPENABLE)
+      intent.setType(mimeType)
+
+      const REQUEST_CODE = 10087
+      const prev = main.onActivityResult
+      main.onActivityResult = (requestCode, resultCode, data) => {
+        if (requestCode !== REQUEST_CODE) {
+          if (typeof prev === 'function') prev(requestCode, resultCode, data)
+          return
+        }
+        main.onActivityResult = prev || null
+        restoreLock()
+        if (resultCode !== -1 || !data) {
+          return reject(new Error('已取消选择'))
+        }
+        try {
+          plus.android.importClass(data)
+          const uri = data.getData()
+          const resolver = main.getContentResolver()
+          plus.android.importClass(resolver)
+
+          let name = null
+          let size = 0
+          try {
+            const OpenableColumns = plus.android.importClass('android.provider.OpenableColumns')
+            const cursor = resolver.query(uri, null, null, null, null)
+            if (cursor) {
+              plus.android.importClass(cursor)
+              if (cursor.moveToFirst()) {
+                const nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (nameIdx >= 0) name = cursor.getString(nameIdx)
+                const sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (sizeIdx >= 0) size = cursor.getLong(sizeIdx)
+              }
+              cursor.close()
+            }
+          } catch (metaErr) {
+            // 查询元数据失败时继续读取内容
+          }
+
+          // 第 1 步：NIO 内部 IO，把 content:// 拷贝到 plus.io 管理的 _doc 目录下的临时文件
+          // 为了让 plus.io.resolveLocalFileSystemURL 能直接用 5+ 虚拟路径解析临时文件（更稳），
+          // 先用 plus.io.requestFileSystem 拿 _doc 实际物理路径，让 Java 写文件时写到那个目录。
+          // 5+ Runtime 虚拟路径 -> 物理路径：fs.root.toLocalURL() 返回 'file:///storage/.../Documents'
+          plus.io.requestFileSystem(
+            plus.io.PRIVATE_DOC,
+            (fs) => {
+              try {
+                const docsUrl = (fs && fs.root && typeof fs.root.toLocalURL === 'function') ? fs.root.toLocalURL() : ''
+                const docsPath = docsUrl ? docsUrl.replace(/^file:\/\//, '').replace(/\/+$/, '') : ''
+                if (!docsPath) {
+                  // 拿不到 _doc 路径，回退到应用专属外部目录
+                  const context2 = main.getApplicationContext()
+                  const externalFilesDir2 = context2.getExternalFilesDir(null)
+                  const File2 = plus.android.importClass('java.io.File')
+                  const fallbackDir = new File2(externalFilesDir2, 'Documents')
+                  if (!fallbackDir.exists()) fallbackDir.mkdirs()
+                  writeTempAndRead({ docsDir: fallbackDir, plusSubPath: null })
+                } else {
+                  const File2 = plus.android.importClass('java.io.File')
+                  const docsDir = new File2(docsPath)
+                  if (!docsDir.exists()) docsDir.mkdirs()
+                  // plus.io 虚拟路径：相对 _doc 根
+                  writeTempAndRead({ docsDir: docsDir, plusSubPath: 'pm-import-' + Date.now() + '-' + (name || 'file.txt').replace(/[\\/:*?"<>|]/g, '_') })
+                }
+              } catch (e) {
+                restoreLock()
+                reject(new Error('获取 _doc 路径失败：' + (e && e.message ? e.message : e)))
+              }
+            },
+            (fsErr) => {
+              // 拿不到 _doc，回退到 getExternalFilesDir
+              try {
+                const context2 = main.getApplicationContext()
+                const externalFilesDir2 = context2.getExternalFilesDir(null)
+                const File2 = plus.android.importClass('java.io.File')
+                const fallbackDir = new File2(externalFilesDir2, 'Documents')
+                if (!fallbackDir.exists()) fallbackDir.mkdirs()
+                writeTempAndRead({ docsDir: fallbackDir, plusSubPath: null })
+              } catch (e) {
+                restoreLock()
+                reject(new Error('无法访问文件系统：' + ((fsErr && fsErr.message) || (e && e.message ? e.message : e))))
+              }
+            }
+          )
+
+          function writeTempAndRead({ docsDir, plusSubPath }) {
+            const File = plus.android.importClass('java.io.File')
+            const safeName = (name || 'pm-import-' + Date.now() + '.txt').replace(/[\\/:*?"<>|]/g, '_')
+            // plusSubPath 是 5+ Runtime 虚拟路径下相对 _doc 的子路径；用 plus.io 解析时用这个
+            // 用 Java 写文件时用 docsDir + 文件名
+            const javaFileName = (plusSubPath && plusSubPath.indexOf('pm-import-') === 0) ? plusSubPath : ('pm-import-' + Date.now() + '-' + safeName)
+            const outFile = new File(docsDir, javaFileName)
+            const FileOutputStream = plus.android.importClass('java.io.FileOutputStream')
+            const output = new FileOutputStream(outFile)
+            const input = resolver.openInputStream(uri)
+            plus.android.importClass(input)
+            const Channels = plus.android.importClass('java.nio.channels.Channels')
+            const inputChannel = Channels.newChannel(input)
+            const outputChannel = Channels.newChannel(output)
+            // NIO 内部所有字节流在 Java native 层完成，不经过 5+ Runtime 桥层
+            const fileSize = size || 0
+            const CHUNK = 64 * 1024
+            let total = 0
+            const transferChunk = (pos) => {
+              // ReadableByteChannel.transferTo(position, count, target) - 全 long 值类型
+              // 5+ Runtime 桥层不需要代理任何 byte[]
+              const Long = plus.android.importClass('java.lang.Long')
+              const posLong = Long.valueOf(pos)
+              const countLong = Long.valueOf(CHUNK)
+              return inputChannel.transferTo(posLong, countLong, outputChannel)
+            }
+            const done = (tx) => {
+              if (typeof tx === 'number') return tx
+              if (tx && typeof tx.longValue === 'function') return tx.longValue()
+              return Number(tx)
+            }
+            let transferred = transferChunk(0)
+            let tx = done(transferred)
+            // 循环到 transferTo 返回 0 / 负数 / 已读完预期大小
+            while (tx > 0) {
+              total += tx
+              if (fileSize > 0 && total >= fileSize) break
+              transferred = transferChunk(total)
+              tx = done(transferred)
+              if (tx <= 0) break
+            }
+            inputChannel.close()
+            outputChannel.close()
+            input.close()
+            output.close()
+            dbg('fileIO', 'pickFileViaSAF 写入临时文件 total=', total, 'path=', outFile.getAbsolutePath())
+
+            // 第 2 步：用 plus.io 读临时文件（5+ Runtime 自己的 webview FS API，绕开 java.io.InputStream 桥层）
+            // 优先用 5+ 虚拟路径（plusSubPath），回退到 file:// 绝对路径
+            const cleanup = () => {
+              try { outFile.delete() } catch (e) { /* noop */ }
+            }
+            const tryRead = (url, isVirtual) => {
+              plus.io.resolveLocalFileSystemURL(
+                url,
+                (entry) => {
+                  entry.file((file) => {
+                    try {
+                      const reader = new plus.io.FileReader()
+                      reader.onloadend = (evt) => {
+                        try {
+                          const result = evt && evt.target && evt.target.result
+                          if (result == null) {
+                            cleanup()
+                            restoreLock()
+                            return reject(new Error('读取结果为空'))
+                          }
+                          const s = String(result)
+                          const comma = s.indexOf(',')
+                          const base64 = comma >= 0 ? s.slice(comma + 1) : s
+                          dbg('fileIO', 'pickFileViaSAF 成功 name=', name || file.name, 'size=', size || file.size, 'type=', mimeType, 'base64Len=', base64.length, 'via=', isVirtual ? 'virtual' : 'fileurl')
+                          cleanup()
+                          restoreLock()
+                          resolve({
+                            name: name || file.name || 'unknown',
+                            size: size || file.size,
+                            type: mimeType || '*/*',
+                            base64Content: base64,
+                          })
+                        } catch (err) {
+                          cleanup()
+                          restoreLock()
+                          reject(new Error('读取文件失败：' + (err && err.message ? err.message : err)))
+                        }
+                      }
+                      reader.onerror = () => {
+                        cleanup()
+                        restoreLock()
+                        reject(new Error('读取文件失败'))
+                      }
+                      reader.readAsDataURL(file, 'UTF-8')
+                    } catch (e) {
+                      cleanup()
+                      restoreLock()
+                      reject(new Error('创建读取器失败：' + (e && e.message ? e.message : e)))
+                    }
+                  }, (fileErr) => {
+                    if (isVirtual) {
+                      // 虚拟路径失败，回退到 file://
+                      tryRead('file://' + outFile.getAbsolutePath(), false)
+                    } else {
+                      cleanup()
+                      restoreLock()
+                      reject(new Error('获取文件对象失败：' + (fileErr && fileErr.message ? fileErr.message : fileErr)))
+                    }
+                  })
+                },
+                (urlErr) => {
+                  if (isVirtual) {
+                    // 虚拟路径失败，回退到 file://
+                    tryRead('file://' + outFile.getAbsolutePath(), false)
+                  } else {
+                    cleanup()
+                    restoreLock()
+                    reject(new Error('解析文件路径失败：' + (urlErr && urlErr.message ? urlErr.message : urlErr)))
+                  }
+                }
+              )
+            }
+            // 优先虚拟路径（5+ Runtime 自己的路径解析，更稳）
+            if (plusSubPath) {
+              tryRead(plusSubPath, true)
+            } else {
+              tryRead('file://' + outFile.getAbsolutePath(), false)
+            }
+          }
+        } catch (e) {
+          restoreLock()
+          reject(new Error('读取文件失败：' + (e && e.message ? e.message : e)))
+        }
+      }
+      // 选择文件期间 App 进入后台（系统文件选择器是独立 Activity），抑制后台自动锁定
+      vault.setSuppressBackgroundLock(true)
+      main.startActivityForResult(intent, REQUEST_CODE)
+    } catch (e) {
       try {
         if (typeof vault !== 'undefined' && vault && typeof vault.setSuppressBackgroundLock === 'function') {
           vault.setSuppressBackgroundLock(false)
         }
-      } catch (e) { /* noop */ }
+      } catch (err) { /* noop */ }
+      reject(new Error('无法打开文件选择器：' + (e && e.message ? e.message : e)))
     }
-    // 选文件期间 App 不会真的进后台（uni.chooseFile 在 webview 内弹原生选择器，App 仍在前台），
-    // 但部分 ROM 的选择器走的是独立 Activity，保险起见仍抑制后台自动锁定。
-    vault.setSuppressBackgroundLock(true)
-    const extensions = mimeType === 'text/plain'
-      ? ['.txt', '.json']
-      : (mimeType && mimeType.indexOf('/') >= 0 ? [] : (Array.isArray(mimeType) ? mimeType : []))
-    uni.chooseFile({
-      count: 1,
-      type: 'file',
-      extension: extensions,
-      success: (res) => {
-        try {
-          const f = res && res.tempFiles && res.tempFiles[0]
-          if (!f) {
-            restoreLock()
-            return reject(new Error('未选择文件'))
-          }
-          uni.getFileSystemManager().readFile({
-            filePath: f.path,
-            encoding: 'base64',
-            success: (r) => {
-              const base64 = r && r.data ? String(r.data) : ''
-              dbg('fileIO', 'pickFileViaSAF 成功 name=', f.name, 'size=', f.size, 'type=', mimeType, 'base64Len=', base64.length)
-              restoreLock()
-              resolve({
-                name: f.name,
-                size: f.size,
-                type: mimeType || '*/*',
-                base64Content: base64,
-              })
-            },
-            fail: (e) => {
-              restoreLock()
-              reject(new Error('读取文件失败：' + ((e && (e.errMsg || e.message)) || e)))
-            },
-          })
-        } catch (e) {
-          restoreLock()
-          reject(new Error('处理文件失败：' + (e && e.message ? e.message : e)))
-        }
-      },
-      fail: (e) => {
-        restoreLock()
-        const msg = (e && e.errMsg) || ''
-        if (/cancel|abort/i.test(msg)) return reject(new Error('已取消选择'))
-        reject(new Error('选择文件失败：' + msg))
-      },
-    })
   })
   // #endif
 
