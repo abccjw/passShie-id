@@ -15,7 +15,8 @@
 /**
  * fileIO.js — 跨平台文本文件写出 / 选择（仅 App 与 H5 支持）。
  *  - App（APP-PLUS）：导出用应用私有目录或 Android SAF（无需存储权限）；
- *    导入通过 Android SAF（ACTION_OPEN_DOCUMENT）+ ContentResolver.openInputStream 读取。
+ *    导入通过 webview 原生 <input type="file"> + FileReader 读取（绕开 5+ Runtime 的
+ *    java.io.InputStream 桥层，该桥层在部分设备上会损坏读取的字节）。
  *  - H5：导出用 Blob 触发浏览器下载，导入用隐藏 <input type="file"> + FileReader。
  *  - 其他平台（小程序等）不支持直接文件操作，返回明确错误提示。
  */
@@ -163,24 +164,6 @@ function createJavaByteArray(size) {
 }
 
 /**
- * 创建 Java 内部 byte[]（不经过 plus.android.newArray 的 Proxy 包装）。
- * 用途：作为 InputStream.read(byte[]) 的参数。5+ Runtime 把 JS Proxy 数组传给 Java 方法时，
- * 会解包成临时 byte[]，Java 对它的写入不会写回 Proxy —— 所以用作「会被 Java 写入」的缓冲区时
- * 必须用 Java 内部数组（反射 newInstance 返回的对象 5+ Runtime 不包装 Proxy）。
- * 仅用于 input.read(tmp) 这类「Java 修改数组内容」的场景；只读场景（如 Base64.encodeToString）
- * 用 createJavaByteArray（Proxy 也行，桥层把内容复制到临时数组供 Java 读）即可。
- */
-function createJavaInternalByteArray(size) {
-  // #ifdef APP-PLUS
-  const ArrayClass = plus.android.importClass('java.lang.reflect.Array')
-  const ClassClass = plus.android.importClass('java.lang.Class')
-  const byteArrayClass = ClassClass.forName('[B')
-  const ByteType = byteArrayClass.getComponentType()
-  return ArrayClass.newInstance(ByteType, size)
-  // #endif
-}
-
-/**
  * 通过 Android SAF（系统“新建文档/另存为”对话框）保存文本文件。
  * - 调起系统原生 ACTION_CREATE_DOCUMENT，用户自行选择文件夹 + 文件名。
  * - 全程无需任何存储权限，标准基座直接可用，上架审核友好。
@@ -280,103 +263,84 @@ export function pickFileViaSAF(mimeType = '*/*') {
   // #ifdef APP-PLUS
   return new Promise((resolve, reject) => {
     dbg('fileIO', 'pickFileViaSAF 开始 mimeType=', mimeType)
-    if (plus.os.name !== 'Android') {
-      return reject(new Error('系统文件选择当前仅支持 Android'))
-    }
+    // 关键：不再用 Android SAF + java.io.InputStream 读取。
+    // 这台设备的 5+ Runtime 桥层对 InputStream 的所有读取方式都会损坏数据：
+    //   v1 - input.read(byte[]) 循环：Java 写入临时 byte[]，写不回 JS Proxy，读出全 0；
+    //   v2 - input.read() 单字节 int：高字节（UTF-8 中间字节 0x80-0xBF）被桥层替换/丢失；
+    //   v4 - 反射 newInstance 造 Java 内部 byte[] 当缓冲区：参数传给 Java 时仍被桥层拷贝，写不回，仍全 0。
+    //   所以 InputStream 在这台机器上是死路。
+    // 改用 webview 原生 <input type="file"> + FileReader：文件由 Chromium 自身 IO 读取，
+    // 字节不经过 5+ Runtime 的 Java 桥，天然完整。H5 分支本就用这套，已验证可靠。
     try {
-      const main = plus.android.runtimeMainActivity()
-      const Intent = plus.android.importClass('android.content.Intent')
-      const intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-      intent.addCategory(Intent.CATEGORY_OPENABLE)
-      intent.setType(mimeType)
-
-      const REQUEST_CODE = 10087
-      const prev = main.onActivityResult
-      main.onActivityResult = (requestCode, resultCode, data) => {
-        if (requestCode !== REQUEST_CODE) {
-          if (typeof prev === 'function') prev(requestCode, resultCode, data)
-          return
-        }
-        main.onActivityResult = prev || null
-        // 选择对话框已返回：解除后台锁定抑制，恢复正常后台自动锁定策略
-        vault.setSuppressBackgroundLock(false)
-        if (resultCode !== -1 || !data) {
-          return reject(new Error('已取消选择'))
-        }
+      const restoreLock = () => {
         try {
-          plus.android.importClass(data)
-          const uri = data.getData()
-          const resolver = main.getContentResolver()
-          plus.android.importClass(resolver)
-
-          let name = null
-          let size = 0
-          try {
-            const OpenableColumns = plus.android.importClass('android.provider.OpenableColumns')
-            // 当前 5+ Runtime 不一定提供 plus.android.newArray，传 null 查询全部列即可
-            const cursor = resolver.query(uri, null, null, null, null)
-            if (cursor) {
-              plus.android.importClass(cursor)
-              if (cursor.moveToFirst()) {
-                const nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (nameIdx >= 0) name = cursor.getString(nameIdx)
-                const sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (sizeIdx >= 0) size = cursor.getLong(sizeIdx)
-              }
-              cursor.close()
+          if (typeof vault !== 'undefined' && vault && typeof vault.setSuppressBackgroundLock === 'function') {
+            vault.setSuppressBackgroundLock(false)
+          }
+        } catch (e) { /* noop */ }
+      }
+      const input = document.createElement('input')
+      input.type = 'file'
+      input.accept = mimeType || 'text/plain'
+      // 隐藏但保留在 DOM 中，确保 click 能触发原生选择器
+      input.style.position = 'fixed'
+      input.style.left = '-9999px'
+      input.style.top = '0'
+      input.style.opacity = '0'
+      input.onchange = (e) => {
+        try {
+          const file = e.target && e.target.files && e.target.files[0]
+          if (!file) {
+            restoreLock()
+            return reject(new Error('未选择文件'))
+          }
+          const reader = new FileReader()
+          reader.onload = () => {
+            try {
+              const result = reader.result // data URL：data:...;base64,XXXX
+              const comma = String(result).indexOf(',')
+              const base64 = comma >= 0 ? String(result).slice(comma + 1) : String(result)
+              dbg('fileIO', 'pickFileViaSAF 成功 name=', file.name, 'size=', file.size, 'type=', file.type || mimeType, 'base64Len=', base64.length)
+              restoreLock()
+              resolve({
+                name: file.name,
+                size: file.size,
+                type: file.type || mimeType || '*/*',
+                base64Content: base64,
+              })
+            } catch (err) {
+              restoreLock()
+              reject(new Error('读取文件失败：' + (err && err.message ? err.message : err)))
             }
-          } catch (metaErr) {
-            // 查询元数据失败时继续读取内容，不影响主流程
           }
-
-          const input = resolver.openInputStream(uri)
-          plus.android.importClass(input)
-          const ByteArrayOutputStream = plus.android.importClass('java.io.ByteArrayOutputStream')
-          const Base64 = plus.android.importClass('android.util.Base64')
-          // v4（最终方案）：完全在 Java 内部把 InputStream 读进 byte[]，再在 Java 内部 base64 编码，
-          // 只把「纯 ASCII 的 base64 String」经桥层传给 JS（ASCII 永不损坏）。
-          //
-          // 为什么这样写：5+ Runtime 桥层有两处会损坏中文——
-          //   (a) JS→Java 传字符串（OutputStreamWriter.write(JS String) 把中文写成乱码）—— 已修（saveTextFileViaSAF）。
-          //   (b) Java→JS 传字符串（Java String 含 CJK 时桥层转 JS String 会换成 U+FFFD）—— 本轮根因。
-          //       InputStreamReader 在 Java 内部能正确解码 UTF-8 成含中文的 Java String，但桥层把它交给 JS 时
-          //       27 处中文变 U+FFFD，导致标题为空、addEntry 被拒。
-          //   所以任何「经桥层传中文」的路径都不行。本方案让中文只存在于 Java 内部，
-          //   JS 端只收 ASCII base64，atob + TextDecoder 在 JS 端还原 UTF-8。
-          //
-          // 关键：input.read(tmp) 的 tmp 必须是 Java 内部 byte[]（非 5+ Runtime 的 JS Proxy 数组），
-          // 否则 Java 把数据写入临时 byte[] 而写不回 Proxy，读出全 0。createJavaInternalByteArray
-          // 用 java.lang.reflect.Array.newInstance 创建 Java 内部数组（不包装 Proxy）。
-          const tmp = createJavaInternalByteArray(8192)
-          const baos = new ByteArrayOutputStream()
-          let len
-          while ((len = input.read(tmp)) > 0) {
-            baos.write(tmp, 0, len)
+          reader.onerror = () => {
+            restoreLock()
+            reject(new Error('读取文件失败'))
           }
-          const bytes = baos.toByteArray()
-          input.close()
-          baos.close()
-          // bytes 作为只读参数传给 Base64.encodeToString（Proxy 也 OK，桥层复制内容给 Java 读），
-          // 在 Java 内部得到纯 ASCII base64 字符串。
-          const base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-
-          dbg('fileIO', 'pickFileViaSAF 成功 name=', name, 'size=', size || bytes.length, 'bytesLen=', bytes.length, 'type=', resolver.getType(uri) || mimeType, 'base64Len=', base64.length)
-          resolve({
-            name: name || 'unknown',
-            size: size || bytes.length,
-            type: resolver.getType(uri) || mimeType || '*/*',
-            base64Content: base64,
-          })
-        } catch (e) {
-          reject(new Error('读取文件失败：' + (e && e.message ? e.message : e)))
+          // readAsDataURL 在 webview 内部把文件字节编成纯 ASCII base64，过桥层绝不损坏
+          reader.readAsDataURL(file)
+        } catch (err) {
+          restoreLock()
+          reject(new Error('读取文件失败：' + (err && err.message ? err.message : err)))
         }
       }
-      // 选择文件期间 App 会进入后台（系统文件选择器是独立 Activity）。
-      // 抑制后台自动锁定，避免选好文件返回时保险库已被清空、导致文件无法保存进保险箱。
-      vault.setSuppressBackgroundLock(true)
-      main.startActivityForResult(intent, REQUEST_CODE)
+      input.oncancel = () => {
+        restoreLock()
+        reject(new Error('已取消选择'))
+      }
+      document.body.appendChild(input)
+      // 必须在用户手势内同步 click 才能弹出原生选择器（importPlain 由按钮点击触发，处于手势中）
+      input.click()
+      // 延迟移除，避免部分机型在 change 触发前就被移除
+      setTimeout(() => {
+        try { if (input && input.parentNode) input.parentNode.removeChild(input) } catch (e) { /* noop */ }
+      }, 3000)
     } catch (e) {
-      vault.setSuppressBackgroundLock(false)
+      try {
+        if (typeof vault !== 'undefined' && vault && typeof vault.setSuppressBackgroundLock === 'function') {
+          vault.setSuppressBackgroundLock(false)
+        }
+      } catch (err) { /* noop */ }
       reject(new Error('无法打开文件选择器：' + (e && e.message ? e.message : e)))
     }
   })
