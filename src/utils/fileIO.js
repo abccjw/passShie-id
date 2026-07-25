@@ -343,23 +343,12 @@ export function pickFileViaSAF(mimeType = '*/*') {
           const uriStr = rawUri.toString ? rawUri.toString() : String(rawUri)
           dbg('fileIO', 'pickFileViaSAF SAF 返回 uri=', uriStr, 'name=', name, 'size=', size)
 
-          // ===== v9.9：2 参数 resolveLocalFileSystemURL + 超时保护 =====
-          // v9.8 报"setTimeout is not a function"——3 参数版内部引用了 setTimeout，本机不可用。
-          // 改用 2 参数版 + 5 秒超时自行 reject。
-          dbg('fileIO', 'pickFileViaSAF >>> resolveLocalFileSystemURL(Uri对象,2参数) <<<')
-          let resolveTimedOut = false
-          const resolveTimer = setTimeout(() => {
-            if (!resolveTimedOut) {
-              resolveTimedOut = true
-              dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL 超时（5秒）')
-              finish(() => reject(new Error('resolveLocalFileSystemURL 超时。content:// Uri 在当前 5+ Runtime 上不可用。可尝试降级 targetSdkVersion 到 28。')))
-            }
-          }, 5000)
+          // ===== v9.10：2 参数 resolveLocalFileSystemURL（纯回调，无 setTimeout）=====
+          // v9.8 3 参数版内部 setTimeout 不可用，v9.9 我们自己写 setTimeout 也不可用。
+          // onActivityResult 回调上下文没有 setTimeout。直接 2 参数版，依赖 5+ Runtime 自身回调。
+          dbg('fileIO', 'pickFileViaSAF >>> resolveLocalFileSystemURL(Uri对象) <<<')
           try {
             plus.io.resolveLocalFileSystemURL(rawUri, function(sourceEntry) {
-              if (resolveTimedOut) return
-              clearTimeout(resolveTimer)
-              resolveTimedOut = true
               dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL 成功 sourceEntry.isFile=', sourceEntry ? sourceEntry.isFile : 'N/A')
               if (!sourceEntry || !sourceEntry.isFile) {
                 return finish(() => reject(new Error('content:// URI 解析结果不是文件')))
@@ -380,10 +369,6 @@ export function pickFileViaSAF(mimeType = '*/*') {
               })
             })
           } catch (e) {
-            if (!resolveTimedOut) {
-              clearTimeout(resolveTimer)
-              resolveTimedOut = true
-            }
             dbg('fileIO', 'pickFileViaSAF resolveLocalFileSystemURL 调用抛错:', (e && e.message ? e.message : e))
             finish(() => reject(new Error('resolveLocalFileSystemURL 失败：' + (e && e.message ? e.message : e))))
           }
