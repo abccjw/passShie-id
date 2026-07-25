@@ -163,6 +163,24 @@ function createJavaByteArray(size) {
 }
 
 /**
+ * 创建 Java 内部 byte[]（不经过 plus.android.newArray 的 Proxy 包装）。
+ * 用途：作为 InputStream.read(byte[]) 的参数。5+ Runtime 把 JS Proxy 数组传给 Java 方法时，
+ * 会解包成临时 byte[]，Java 对它的写入不会写回 Proxy —— 所以用作「会被 Java 写入」的缓冲区时
+ * 必须用 Java 内部数组（反射 newInstance 返回的对象 5+ Runtime 不包装 Proxy）。
+ * 仅用于 input.read(tmp) 这类「Java 修改数组内容」的场景；只读场景（如 Base64.encodeToString）
+ * 用 createJavaByteArray（Proxy 也行，桥层把内容复制到临时数组供 Java 读）即可。
+ */
+function createJavaInternalByteArray(size) {
+  // #ifdef APP-PLUS
+  const ArrayClass = plus.android.importClass('java.lang.reflect.Array')
+  const ClassClass = plus.android.importClass('java.lang.Class')
+  const byteArrayClass = ClassClass.forName('[B')
+  const ByteType = byteArrayClass.getComponentType()
+  return ArrayClass.newInstance(ByteType, size)
+  // #endif
+}
+
+/**
  * 通过 Android SAF（系统“新建文档/另存为”对话框）保存文本文件。
  * - 调起系统原生 ACTION_CREATE_DOCUMENT，用户自行选择文件夹 + 文件名。
  * - 全程无需任何存储权限，标准基座直接可用，上架审核友好。
@@ -313,41 +331,36 @@ export function pickFileViaSAF(mimeType = '*/*') {
 
           const input = resolver.openInputStream(uri)
           plus.android.importClass(input)
-          // 关键：必须完全在 Java 内部做"字节流 → UTF-8 字符串"解码，再让桥层把 Java String 转 JS String。
-          // 之前两版都不稳：
-          //   v1 - input.read(byte[] buf) 循环：5+ Runtime 把 JS byte[] Proxy 转 Java 临时 byte[]，
-          //        写入不会写回 Proxy，bytes 全 0。
-          //   v2 - input.read() 单字节 + baos.write(int)：单字节 read 在桥层对 UTF-8 多字节字符
-          //        的中间字节处理有 bug，中间会丢/换字符（写入端 ffdCount=0，读取端却多 27 个
-          //        U+FFFD，9 处替换 → 标题中文全毁）。int 是值类型，但部分字节穿过 JNI 时
-          //        仍会被桥层误处理。
-          // v3 - InputStreamReader("UTF-8") + BufferedReader.readLine()：所有字节流读取与
-          //        UTF-8 解码都在 Java 内部完成，JS 端只接收 Java String（Java→JS String 桥层
-          //        在 5+ Runtime 上一直稳定，toast/表格/页面渲染都依赖它）。readLine 吃掉换行
-          //        不影响 JSON.parse。
-          const InputStreamReader = plus.android.importClass('java.io.InputStreamReader')
-          const BufferedReader = plus.android.importClass('java.io.BufferedReader')
-          const StandardCharsets = plus.android.importClass('java.nio.charset.StandardCharsets')
-          const isr = new InputStreamReader(input, StandardCharsets.UTF_8)
-          const reader = new BufferedReader(isr)
-          let text = ''
-          let lineCount = 0
-          let line
-          while ((line = reader.readLine()) !== null) {
-            text += line + '\n'
-            lineCount++
+          const ByteArrayOutputStream = plus.android.importClass('java.io.ByteArrayOutputStream')
+          const Base64 = plus.android.importClass('android.util.Base64')
+          // v4（最终方案）：完全在 Java 内部把 InputStream 读进 byte[]，再在 Java 内部 base64 编码，
+          // 只把「纯 ASCII 的 base64 String」经桥层传给 JS（ASCII 永不损坏）。
+          //
+          // 为什么这样写：5+ Runtime 桥层有两处会损坏中文——
+          //   (a) JS→Java 传字符串（OutputStreamWriter.write(JS String) 把中文写成乱码）—— 已修（saveTextFileViaSAF）。
+          //   (b) Java→JS 传字符串（Java String 含 CJK 时桥层转 JS String 会换成 U+FFFD）—— 本轮根因。
+          //       InputStreamReader 在 Java 内部能正确解码 UTF-8 成含中文的 Java String，但桥层把它交给 JS 时
+          //       27 处中文变 U+FFFD，导致标题为空、addEntry 被拒。
+          //   所以任何「经桥层传中文」的路径都不行。本方案让中文只存在于 Java 内部，
+          //   JS 端只收 ASCII base64，atob + TextDecoder 在 JS 端还原 UTF-8。
+          //
+          // 关键：input.read(tmp) 的 tmp 必须是 Java 内部 byte[]（非 5+ Runtime 的 JS Proxy 数组），
+          // 否则 Java 把数据写入临时 byte[] 而写不回 Proxy，读出全 0。createJavaInternalByteArray
+          // 用 java.lang.reflect.Array.newInstance 创建 Java 内部数组（不包装 Proxy）。
+          const tmp = createJavaInternalByteArray(8192)
+          const baos = new ByteArrayOutputStream()
+          let len
+          while ((len = input.read(tmp)) > 0) {
+            baos.write(tmp, 0, len)
           }
-          reader.close()
-          isr.close()
+          const bytes = baos.toByteArray()
           input.close()
+          baos.close()
+          // bytes 作为只读参数传给 Base64.encodeToString（Proxy 也 OK，桥层复制内容给 Java 读），
+          // 在 Java 内部得到纯 ASCII base64 字符串。
+          const base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
 
-          // JS 端把字符串编为 UTF-8 字节、再 base64，给上层 fileIO 接口（atob）使用
-          const bytes = new TextEncoder().encode(text)
-          let bin = ''
-          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i])
-          const base64 = btoa(bin)
-
-          dbg('fileIO', 'pickFileViaSAF 成功 name=', name, 'size=', size || bytes.length, 'lineCount=', lineCount, 'bytesLen=', bytes.length, 'type=', resolver.getType(uri) || mimeType, 'base64Len=', base64.length)
+          dbg('fileIO', 'pickFileViaSAF 成功 name=', name, 'size=', size || bytes.length, 'bytesLen=', bytes.length, 'type=', resolver.getType(uri) || mimeType, 'base64Len=', base64.length)
           resolve({
             name: name || 'unknown',
             size: size || bytes.length,
