@@ -189,8 +189,8 @@ async function onSubmit() {
       <!-- 创建按钮 -->
       <button class="submit-btn" :disabled="!canSubmit" @click="onSubmit">创建保险库</button>
 
-      <!-- 底部提示 -->
-      <view class="hint">主密码遗忘后不可找回，请妥善保存加密导出或恢复短语</view>
+      <!-- 底部提示（与 lock 页保持一致；F-14 之后导入导出功能已隐藏，不再提"加密导出"） -->
+      <view class="hint">主密码遗忘后不可找回，请记住密码</view>
     <t-dialog
       :visible="weakVisible"
       title="主密码强度不足"
