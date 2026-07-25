@@ -32,3 +32,7 @@ package.json.bak
 
 # 根目录 static 副本（cli 项目使用 src/static）
 /static/tabbar/
+
+# Python 字节码缓存
+__pycache__/
+*.pyc

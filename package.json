@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "type": "module",
   "description": "密码管家 - 基于 uni-app + TDesign 的账号/密码/备忘录管理 App（纯本地加密存储，单设备离线）",
+  "license": "Apache-2.0",
   "scripts": {
     "dev:h5": "uni",
     "dev:app": "uni -p app",
