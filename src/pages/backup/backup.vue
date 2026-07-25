@@ -16,10 +16,9 @@
 
 /**
  * 备份与恢复页
- *  - 三类导出入口：
+ *  - 两类导出入口：
  *    1) 加密导出（.enc）：经 vault.exportVault 以 VEK 封装整库，需主密码解密恢复。
- *    2) 离线恢复短语：BIP39 24 词助记词，可重建 VEK 与 SM2 私钥（明文绝不落盘）。
- *    3) 明文 JSON 导出/导入（账号+备忘录）：导出为 .txt（内容为 JSON），App 端经系统「另存为」(SAF) 自选位置，无权限依赖；H5 端走 Blob 下载。
+ *    2) 明文 JSON 导出/导入（账号+备忘录）：导出为 .txt（内容为 JSON），App 端经系统「另存为」(SAF) 自选位置，无权限依赖；H5 端走 Blob 下载。
  *  - 所有敏感操作均写入本地审计日志（auditLog）。
  *  - 首次设置主密码后由 q.first=1 触发强制备份引导。
  */
@@ -35,9 +34,7 @@ import { dbg } from '@/utils/debug.js'
 const forced = ref(false)
 const exporting = ref(false)
 const importing = ref(false)
-const recovering = ref(false)
-const phrase = ref('')
-const showPhrase = ref(false)
+
 
 onLoad((q) => {
   forced.value = q.first === '1'
@@ -70,21 +67,6 @@ async function confirmExport() {
     toastError(e)
   } finally {
     exporting.value = false
-  }
-}
-
-async function showRecovery() {
-  if (!vault.isUnlocked()) {
-    toast('请先解锁')
-    return
-  }
-  // F-03 修复：离线恢复短语改为 BIP39 风格助记词（24 词，带校验和），由 wrappedRecoverySeed 还原种子后编码。
-  // 该短语可在新设备/忘记主密码时经 recoverWithMnemonic 重建 VEK 与 SM2，明文绝不落盘。
-  try {
-    phrase.value = await vault.getRecoveryPhrase()
-    showPhrase.value = true
-  } catch (e) {
-    toastError(e)
   }
 }
 
@@ -203,7 +185,7 @@ function formatDate(d) {
   <view class="page-bg backup">
     <!-- 强制备份引导（引用已隐藏功能，一并隐藏；功能保留，去掉 v-if 恢复） -->
     <view class="forced" v-if="false">
-      🔒 强制备份引导：首次设置主密码后须完成「加密导出」或「离线恢复短语」至少一种，方可安全使用。主密码遗忘将导致数据永久无法解密。
+      🔒 强制备份引导：首次设置主密码后须完成「加密导出」，方可安全使用。主密码遗忘将导致数据永久无法解密。
     </view>
 
     <!-- 加密导出（.enc）已隐藏（功能保留，去掉 v-if 恢复） -->
@@ -211,13 +193,6 @@ function formatDate(d) {
       <view class="b-title">加密导出（.enc）</view>
       <view class="b-desc">以 VEK 封装导出完整保险库，需主密码方可解密恢复。建议离线妥善保管。</view>
       <t-button theme="primary" size="large" block :loading="exporting" @click="askExport">导出加密文件</t-button>
-    </view>
-
-    <!-- 离线恢复短语（BIP39 助记词）已隐藏（功能保留，去掉 v-if 恢复） -->
-    <view class="card block" v-if="false">
-      <view class="b-title">离线恢复短语（BIP39 助记词）</view>
-      <view class="b-desc">24 个英文单词，可在新设备/忘记主密码时直接重建保险库。切勿截图、勿存云端。</view>
-      <t-button theme="default" size="large" block @click="showRecovery">查看恢复短语</t-button>
     </view>
 
     <!-- 明文 JSON 导入导出已隐藏（v9.x 在 Android 15 + targetSdkVersion >= 29 + 5+ Runtime 组合下 content:// URI 无法被任何 plus.io API 识别）。
@@ -235,12 +210,7 @@ function formatDate(d) {
       <t-button theme="default" size="large" block :loading="importing" @click="importPlain">选择 TXT 文件导入</t-button>
     </view>
 
-    <t-dialog :visible="showPhrase" title="离线恢复短语（24 词助记词）" :close-on-overlay-click="false" close-btn confirm-btn="我知道了" @confirm="showPhrase=false" @close="showPhrase=false">
-      <template #content>
-        <view class="phrase">{{ phrase }}</view>
-        <view class="ph-warn">⚠️ 整页禁截屏；手抄离线保存，离开即清。</view>
-      </template>
-    </t-dialog>
+
 
     <t-dialog
       :visible="exportVisible"
