@@ -1,0 +1,46 @@
+{
+  "easycom": {
+    "autoscan": true,
+    "custom": {
+      "^t-(.*)": "@tdesign/uniapp/$1/$1.vue"
+    }
+  },
+  "pages": [
+    { "path": "pages/lock/lock", "style": { "navigationBarTitleText": "解锁保险库", "navigationStyle": "custom" } },
+    { "path": "pages/vault/vault", "style": { "navigationBarTitleText": "保险库", "navigationStyle": "custom" } },
+    { "path": "pages/authenticator/authenticator", "style": { "navigationBarTitleText": "动态验证码", "navigationStyle": "custom" } },
+    { "path": "pages/profile/profile", "style": { "navigationBarTitleText": "设置", "navigationStyle": "custom" } },
+    { "path": "pages/entry/detail", "style": { "navigationBarTitleText": "条目详情", "navigationStyle": "custom" } },
+    { "path": "pages/entry/edit", "style": { "navigationBarTitleText": "编辑条目", "navigationStyle": "custom" } },
+    { "path": "pages/generator/generator", "style": { "navigationBarTitleText": "密码生成器", "navigationStyle": "custom" } },
+    { "path": "pages/health/health", "style": { "navigationBarTitleText": "密码健康" } },
+    { "path": "pages/audit-log/audit-log", "style": { "navigationBarTitleText": "审计日志", "navigationStyle": "custom" } },
+    { "path": "pages/backup/backup", "style": { "navigationBarTitleText": "备份与恢复" } },
+    { "path": "pages/settings/biometric", "style": { "navigationBarTitleText": "生物识别解锁", "navigationStyle": "custom" } },
+    { "path": "pages/settings/2fa", "style": { "navigationBarTitleText": "二次认证", "navigationStyle": "custom" } },
+    { "path": "pages/settings/changeMasterPassword", "style": { "navigationBarTitleText": "修改主密码", "navigationStyle": "custom" } },
+    { "path": "pages/settings/feedback", "style": { "navigationBarTitleText": "意见反馈", "navigationStyle": "custom" } },
+    { "path": "pages/security/security", "style": { "navigationBarTitleText": "安全设置" } },
+    { "path": "pages/settings/securityQuestions", "style": { "navigationBarTitleText": "安全问题", "navigationStyle": "custom" } },
+    { "path": "pages/reset/reset", "style": { "navigationBarTitleText": "重置主密码", "navigationStyle": "custom" } },
+    { "path": "pages/setup/setup", "style": { "navigationBarTitleText": "设置主密码", "navigationStyle": "custom" } }
+  ],
+  "tabBar": {
+    "color": "#71717a",
+    "selectedColor": "#0052D9",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "black",
+    "list": [
+      { "pagePath": "pages/vault/vault", "text": "保险库", "iconPath": "static/tabbar/vault-normal.png", "selectedIconPath": "static/tabbar/vault-selected.png" },
+      { "pagePath": "pages/authenticator/authenticator", "text": "TOTP", "iconPath": "static/tabbar/totp-normal.png", "selectedIconPath": "static/tabbar/totp-selected.png" },
+      { "pagePath": "pages/profile/profile", "text": "我的", "iconPath": "static/tabbar/profile-normal.png", "selectedIconPath": "static/tabbar/profile-selected.png" }
+    ]
+  },
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "密码管家",
+    "navigationBarBackgroundColor": "#ffffff",
+    "backgroundColor": "#f4f4f5",
+    "app-plus": { "titleNView": { "backgroundColor": "#ffffff" } }
+  }
+}

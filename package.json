@@ -1,0 +1,39 @@
+{
+  "name": "password-manager",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "密码管家 - 基于 uni-app + TDesign 的账号/密码/备忘录管理 App（纯本地加密存储，单设备离线）",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev:h5": "uni",
+    "dev:app": "uni -p app",
+    "dev:mp-weixin": "uni -p mp-weixin",
+    "build": "vite build",
+    "build:app": "cross-env UNI_PLATFORM=app vite build",
+    "build:h5": "cross-env UNI_PLATFORM=h5 vite build",
+    "build:mp-weixin": "cross-env UNI_PLATFORM=mp-weixin vite build",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@noble/ciphers": "^1.3.0",
+    "@noble/hashes": "^1.8.0",
+    "@tdesign/uniapp": "^0.10.2",
+    "qrcode-generator": "^2.0.4",
+    "sm-crypto": "^0.3.13",
+    "vue": "^3.4.0"
+  },
+  "devDependencies": {
+    "@dcloudio/uni-app": "3.0.0-alpha-5020120260706001",
+    "@dcloudio/uni-app-plus": "3.0.0-alpha-5020120260706001",
+    "@dcloudio/uni-components": "3.0.0-alpha-5020120260706001",
+    "@dcloudio/uni-h5": "3.0.0-alpha-5020120260706001",
+    "@dcloudio/uni-mp-weixin": "3.0.0-alpha-5020120260706001",
+    "@dcloudio/vite-plugin-uni": "3.0.0-alpha-5020120260706001",
+    "@vue/runtime-core": "^3.4.0",
+    "cross-env": "^10.1.0",
+    "sass": "^1.101.0",
+    "vite": "^5.2.0",
+    "vitest": "^1.6.0"
+  }
+}
